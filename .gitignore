@@ -155,3 +155,16 @@ vite.config.ts.timestamp-*
 .nx/cache
 .nx/workspace-data
 .nx/migrate-runs
+
+# --- Bak2Roots additions -------------------------------------------
+# PWA generated files (built, not source)
+public/sw.js
+public/sw.js.map
+public/workbox-*.js
+
+# Prisma migration lock (keep migrations folder but not generated lock in CI)
+# (keep prisma/migrations in git so schema is reproducible)
+
+# IDE
+.vscode/
+.idea/
