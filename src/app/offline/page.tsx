@@ -26,11 +26,8 @@ export default function OfflinePage() {
             <a href="tel:10111" className="btn-danger w-full text-sm">
               🚔  Police — 10111
             </a>
-            <a href="tel:10177" className="btn-danger w-full text-sm">
-              🚑  Ambulance — 10177
-            </a>
             <a href="tel:112" className="btn-danger w-full text-sm">
-              🆘  Emergency — 112
+              🚑  EMS — 112
             </a>
           </div>
         </div>
