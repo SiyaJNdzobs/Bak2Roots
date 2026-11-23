@@ -214,10 +214,14 @@ async function main() {
         slug:                slugBase,
         description:         "An authentic community experience offered through Bak2Roots.",
         address:             "Port Shepstone, KwaZulu-Natal, South Africa",
-        priceFlatCents:      op.cat === ListingCategory.TRANSPORT     ? listingPrices[op.cat] : undefined,
-        pricePerNightCents:  op.cat === ListingCategory.ACCOMMODATION  ? listingPrices[op.cat] : undefined,
-        pricePerPersonCents: ![ListingCategory.TRANSPORT, ListingCategory.ACCOMMODATION].includes(op.cat)
-                              ? listingPrices[op.cat] : undefined,
+        priceFlatCents:
+          op.cat === ListingCategory.TRANSPORT ? listingPrices[op.cat] : undefined,
+        pricePerNightCents:
+          op.cat === ListingCategory.ACCOMMODATION ? listingPrices[op.cat] : undefined,
+        pricePerPersonCents:
+          op.cat !== ListingCategory.TRANSPORT && op.cat !== ListingCategory.ACCOMMODATION
+            ? listingPrices[op.cat]
+            : undefined,
       },
     });
   }

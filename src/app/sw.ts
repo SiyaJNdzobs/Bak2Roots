@@ -1,3 +1,4 @@
+/// <reference lib="webworker" />
 import type { PrecacheEntry, SerwistGlobalConfig } from "serwist";
 import { Serwist } from "serwist";
 import { defaultCache } from "@serwist/next/worker";
@@ -8,7 +9,7 @@ declare global {
   }
 }
 
-declare const self: ServiceWorkerGlobalScope;
+declare const self: WorkerGlobalScope & typeof globalThis;
 
 const serwist = new Serwist({
   precacheEntries: self.__SW_MANIFEST,
@@ -20,7 +21,7 @@ const serwist = new Serwist({
     entries: [
       {
         url: "/offline",
-        matcher({ request }) {
+        matcher({ request }: { request: Request }) {
           return request.destination === "document";
         },
       },
