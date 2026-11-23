@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { formatCents, crewNetToGross, calculateQuote } from "@/lib/money";
 import TourRouteMap from "@/components/maps/TourRouteMap";
 import { geocodeAddress } from "@/lib/geocode";
+import { MapPin, Clock, Shield, Users, ArrowRight, CheckCircle } from "lucide-react";
 import type { Metadata } from "next";
 
 type Props = { params: { slug: string } };
@@ -40,8 +41,14 @@ export default async function PackageDetailPage({ params }: Props) {
   const pkg = await getPackage(params.slug);
   if (!pkg) notFound();
 
-  const crewTier  = await getCrewTier(pkg.durationDays);
+  const stops = pkg.items.map((item) => ({
+  label: item.listing.name,
+  address: item.listing.address ?? '',
+  day: item.dayNumber,
+}));
   // 1 guide pair + 1 security pair (2 people total for base price)
+  const crewTier  = await getCrewTier(pkg.durationDays);
+  const crewTier = await getCrewTier(pkg.durationDays);
   const crewGross = crewTier ? crewNetToGross(crewTier.baseFeeCents) * 2 : 0;
 
   const quote = calculateQuote({
