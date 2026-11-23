@@ -2,7 +2,8 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatCents, crewNetToGross, calculateQuote } from "@/lib/money";
-import { MapPin, Clock, Shield, Users, ArrowRight, CheckCircle } from "lucide-react";
+import TourRouteMap from "@/components/maps/TourRouteMap";
+import { geocodeAddress } from "@/lib/geocode";
 import type { Metadata } from "next";
 
 type Props = { params: { slug: string } };
@@ -152,6 +153,15 @@ export default async function PackageDetailPage({ params }: Props) {
         </div>
 
         {/* Right: pricing & book CTA */}
+{/* Tour route map */}
+<div className="mt-6">
+  <TourRouteMap stops={stops.map((item) => ({
+    label: item.listing.name,
+    address: item.listing.address ?? '',
+    day: item.dayNumber,
+  }))} />
+</div>
+{/* End map */}
         <div className="lg:col-span-1">
           <div className="card p-6 sticky top-24">
             <p className="text-xs text-gray-400 mb-1">Total price (1 person)</p>
