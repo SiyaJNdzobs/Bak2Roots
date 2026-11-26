@@ -21,7 +21,6 @@ db = client[os.environ["DB_NAME"]]
 JWT_SECRET = os.environ["JWT_SECRET"]
 fernet = Fernet(os.environ["FIELD_ENCRYPTION_KEY"].encode())
 ph = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=2)
-UPLOAD_DIR = Path(__file__).parent / "uploads"
 COOKIE = "b2r_session"
 ROLES = ["TOURIST", "GUIDE", "SECURITY", "OPERATOR", "ADMIN"]
 EMERGENCY = {"police": "10111", "ambulance": "10177", "bak2roots": "+27 39 000 0100"}

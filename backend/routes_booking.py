@@ -8,18 +8,36 @@ import string
 from datetime import timedelta, date
 
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File, Form
-from fastapi.responses import StreamingResponse, FileResponse
+from fastapi.responses import StreamingResponse, Response
+import httpx
+import media
 from pydantic import BaseModel, Field
 from typing import List, Optional
 from reportlab.lib.pagesizes import A4
 from reportlab.pdfgen import canvas
 
 import pricing
-from core import db, new_id, iso, now, parse, dec, current_user, role, audit, notify, notify_admins, UPLOAD_DIR, EMERGENCY
+from core import db, new_id, iso, now, parse, dec, current_user, role, audit, notify, notify_admins, EMERGENCY, rate_limit
 from routes_public import PlanIn, build_quote, plan_checks, P
+from seed import DOCS
 
 r = APIRouter(prefix="/api")
 SIM_SECRET = os.environ["PAYSTACK_SIM_SECRET"]
+PSK = os.environ.get("PAYSTACK_SECRET_KEY", "")
+PS = "https://api.paystack.co"
+
+
+def paystack_live():
+    return PSK.startswith("sk_")
+
+
+async def paystack(method, path, **kw):
+    async with httpx.AsyncClient(timeout=20) as c:
+        r = await c.request(method, PS + path, headers={"Authorization": f"Bearer {PSK}"}, **kw)
+    d = r.json()
+    if not d.get("status"):
+        raise HTTPException(502, f"Paystack: {d.get('message', 'request failed')}")
+    return d["data"]
 
 
 def rands(c):
@@ -41,7 +59,7 @@ class BookingIn(PlanIn):
 
 
 async def booking_for(ref, u):
-    b = await db.bookings.find_one({"ref": ref}, P)
+    b = await db.bookings.find_one({"ref": ref}, {"_id": 0})
     if not b or (u["role"] != "ADMIN" and b["tourist_id"] != u["id"]):
         raise HTTPException(404, "Booking not found")
     return b
@@ -74,16 +92,16 @@ async def create_booking(b: BookingIn, u=Depends(role("TOURIST"))):
 
 @r.get("/bookings")
 async def my_bookings(u=Depends(role("TOURIST"))):
-    return await db.bookings.find({"tourist_id": u["id"]}, P).sort("created_at", -1).to_list(100)
+    return await db.bookings.find({"tourist_id": u["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
 
 
 @r.get("/bookings/{ref}")
 async def booking_detail(ref: str, u=Depends(role("TOURIST", "ADMIN"))):
     b = await booking_for(ref, u)
-    gigs = await db.gigs.find({"booking_ref": ref}, P).to_list(20)
+    gigs = await db.gigs.find({"booking_ref": ref}, {"_id": 0}).to_list(20)
     crew = []
     for g in gigs:
-        h = await db.users.find_one({"id": g.get("holder_id")}, P) if g.get("holder_id") else None
+        h = await db.users.find_one({"id": g.get("holder_id")}, {"_id": 0}) if g.get("holder_id") else None
         crew.append({"kind": g["kind"], "status": g["status"], "name": f"{h['first_name']} {h['last_name']}" if h else None,
                      "phone": dec(h.get("phone_enc")) if h else None, "id": h["id"] if h else None, "arrived": g.get("arrived_at")})
     reviewed = await db.reviews.find_one({"booking_ref": ref})
@@ -92,8 +110,12 @@ async def booking_detail(ref: str, u=Depends(role("TOURIST", "ADMIN"))):
 
 
 # ---------- SIMULATED Paystack hosted checkout ----------
+class PayIn(BaseModel):
+    callback_url: str = ""
+
+
 @r.post("/payments/initialize/{ref}")
-async def pay_init(ref: str, u=Depends(role("TOURIST"))):
+async def pay_init(ref: str, body: PayIn = PayIn(), u=Depends(role("TOURIST"))):
     b = await booking_for(ref, u)
     if b["status"] != "PENDING_PAYMENT":
         raise HTTPException(400, "This booking is not waiting for payment.")
@@ -106,15 +128,36 @@ async def pay_init(ref: str, u=Depends(role("TOURIST"))):
         await db.bookings.update_one({"ref": ref}, {"$set": {"quote": q}})
         raise HTTPException(409, "A price changed since you built this trip. Please review the new total.")
     await db.bookings.update_one({"ref": ref}, {"$set": {"hold_until": iso(now() + timedelta(minutes=15))}})
-    return {"authorization_url": f"/pay/{ref}", "reference": ref, "simulated": True}
+    if not paystack_live():
+        return {"authorization_url": f"/pay/{ref}", "reference": ref, "simulated": True}
+    if not body.callback_url.startswith("https://"):
+        raise HTTPException(400, "Missing callback URL.")
+    pref = f"{ref}-{new_id()[:6]}"
+    d = await paystack("POST", "/transaction/initialize", json={"email": u["email"], "amount": b["quote"]["total_cents"], "currency": "ZAR",
+                       "reference": pref, "callback_url": body.callback_url, "metadata": {"booking_ref": ref}})
+    await db.bookings.update_one({"ref": ref}, {"$addToSet": {"pay_refs": pref}})
+    return {"authorization_url": d["authorization_url"], "reference": pref, "simulated": False}
+
+
+@r.get("/payments/verify/{pref}")
+async def pay_verify(pref: str, u=Depends(role("TOURIST"))):
+    b = await db.bookings.find_one({"pay_refs": pref, "tourist_id": u["id"]}, {"_id": 0})
+    if not b:
+        raise HTTPException(404, "Payment not found")
+    d = await paystack("GET", f"/transaction/verify/{pref}")
+    if d["status"] == "success":
+        await confirm_payment(b["ref"], pref, d["amount"], d["currency"])
+    return {"ref": b["ref"], "status": d["status"]}
 
 
 @r.post("/payments/sim/{ref}/pay")
 async def sim_pay(ref: str, request: Request, u=Depends(role("TOURIST"))):
     b = await booking_for(ref, u)
     payload = json.dumps({"event": "charge.success", "data": {"reference": ref, "amount": b["quote"]["total_cents"], "currency": "ZAR", "status": "success"}})
+    if paystack_live():
+        raise HTTPException(400, "Real Paystack test mode is on. Use the Paystack checkout.")
     sig = hmac.new(SIM_SECRET.encode(), payload.encode(), hashlib.sha512).hexdigest()
-    return await handle_webhook(payload.encode(), sig)
+    return await handle_webhook(payload.encode(), "sim:" + sig)
 
 
 @r.post("/webhooks/paystack")
@@ -123,18 +166,26 @@ async def paystack_webhook(request: Request):
 
 
 async def handle_webhook(raw: bytes, sig: str):
-    expected = hmac.new(SIM_SECRET.encode(), raw, hashlib.sha512).hexdigest()
+    expected = hmac.new((PSK if paystack_live() and not sig.startswith("sim:") else SIM_SECRET).encode(), raw, hashlib.sha512).hexdigest()
+    sig = sig.removeprefix("sim:")
     if not hmac.compare_digest(expected, sig):
         raise HTTPException(401, "Invalid signature")
     evt = json.loads(raw)
     if evt.get("event") != "charge.success":
         return {"ok": True}
     d = evt["data"]
-    b = await db.bookings.find_one({"ref": d["reference"]}, P)
-    if not b or d["amount"] != b["quote"]["total_cents"] or d.get("currency") != "ZAR":
+    b = await db.bookings.find_one({"$or": [{"ref": d["reference"]}, {"pay_refs": d["reference"]}]}, {"_id": 0})
+    if not b:
+        raise HTTPException(400, "Unknown reference")
+    return await confirm_payment(b["ref"], d["reference"], d["amount"], d.get("currency"))
+
+
+async def confirm_payment(ref, pref, amount, currency):
+    b = await db.bookings.find_one({"ref": ref}, {"_id": 0})
+    if amount != b["quote"]["total_cents"] or currency != "ZAR":
         raise HTTPException(400, "Amount mismatch")
     paid = await db.bookings.find_one_and_update({"ref": b["ref"], "status": "PENDING_PAYMENT"},
-                                                 {"$set": {"status": "PAID", "paid_at": iso()},
+                                                 {"$set": {"status": "PAID", "paid_at": iso(), "paid_ref": pref},
                                                   "$push": {"timeline": {"at": iso(), "text": "Payment confirmed by Paystack."}}})
     if not paid:
         return {"ok": True, "duplicate": True}
@@ -149,7 +200,7 @@ async def on_paid(b):
     crew_release = iso(datetime(end.year, end.month, end.day, 23, 59, tzinfo=timezone.utc) + timedelta(hours=24))
     entries = []
     for l in q["lines"]:
-        op = await db.operators.find_one({"id": l["operator_id"]}, P)
+        op = await db.operators.find_one({"id": l["operator_id"]}, {"_id": 0})
         entries.append({"party": "OPERATOR", "party_id": op["user_id"], "label": l["operator_name"], "amount_cents": l["operator_payout_cents"],
                         "release_at": iso(t + timedelta(hours=48))})
     for kind, shares in (("GUIDE", q["guide_shares"]), ("SECURITY", q["security_shares"])):
@@ -163,14 +214,14 @@ async def on_paid(b):
     for e in entries:
         await db.ledger.insert_one({"id": new_id(), "booking_ref": ref, "status": "RETAINED" if e["party"] == "BAK2ROOTS" else "SCHEDULED",
                                     "attempts": 0, "created_at": iso(), **e})
-    tourist = await db.users.find_one({"id": b["tourist_id"]}, P)
+    tourist = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
     await notify(tourist, f"Booking {ref} confirmed", f"Total paid {rands(q['total_cents'])}. Trip {b['start_date']} to {b['end_date']}. "
                  "You may cancel within 48 hours of payment.", f"/bookings/{ref}")
-    async for c in db.users.find({"role": {"$in": ["GUIDE", "SECURITY"]}, "status": "ACTIVE", "community": b["community"]}, P):
+    async for c in db.users.find({"role": {"$in": ["GUIDE", "SECURITY"]}, "status": "ACTIVE", "community": b["community"]}, {"_id": 0}):
         await notify(c, "New gig available", f"{b['guests']} guests, {b['start_date']} to {b['end_date']}. First to accept takes it.", "/crew/gigs")
     for l in q["lines"]:
-        op = await db.operators.find_one({"id": l["operator_id"]}, P)
-        ou = await db.users.find_one({"id": op["user_id"]}, P)
+        op = await db.operators.find_one({"id": l["operator_id"]}, {"_id": 0})
+        ou = await db.users.find_one({"id": op["user_id"]}, {"_id": 0})
         await notify(ou, f"New booking {ref}", f"{l['label']} from {b['start_date']}. Lead booker {b['lead_name']}.", "/operator/bookings")
 
 
@@ -180,7 +231,7 @@ async def cancel_preview(ref: str, u=Depends(role("TOURIST"))):
     if b["status"] != "PAID":
         raise HTTPException(400, "Only paid bookings can be cancelled.")
     closes = parse(b["paid_at"]) + timedelta(hours=48)
-    gigs = await db.gigs.find({"booking_ref": ref}, P).to_list(20)
+    gigs = await db.gigs.find({"booking_ref": ref}, {"_id": 0}).to_list(20)
     c = pricing.cancellation(b, gigs)
     return {"window_closes": iso(closes), "open": now() < closes, "refund_cents": c["refund_cents"], "total_cents": b["quote"]["total_cents"]}
 
@@ -190,16 +241,20 @@ async def cancel(ref: str, u=Depends(role("TOURIST"))):
     b = await booking_for(ref, u)
     if b["status"] != "PAID" or now() >= parse(b["paid_at"]) + timedelta(hours=48):
         raise HTTPException(400, "The 48 hour cancellation window has closed.")
-    gigs = await db.gigs.find({"booking_ref": ref}, P).to_list(20)
+    gigs = await db.gigs.find({"booking_ref": ref}, {"_id": 0}).to_list(20)
     c = pricing.cancellation(b, gigs)
-    async for e in db.ledger.find({"booking_ref": ref, "status": "SCHEDULED"}, P):
+    async for e in db.ledger.find({"booking_ref": ref, "status": "SCHEDULED"}, {"_id": 0}):
         g = next((x for x in gigs if x["id"] == e.get("gig_id")), None)
         if e["party"] == "OPERATOR" or (g and g.get("holder_id")):
             await db.ledger.update_one({"id": e["id"]}, {"$set": {"amount_cents": round(e["amount_cents"] * 0.10), "note": "Cancelled: keeps 10 percent",
                                                                   "release_at": iso()}})
         else:
             await db.ledger.update_one({"id": e["id"]}, {"$set": {"status": "CANCELLED"}})
-    await db.ledger.insert_one({"id": new_id(), "booking_ref": ref, "party": "TOURIST_REFUND", "party_id": u["id"], "label": "Refund to tourist (simulated Paystack refund)",
+    label = "Refund to tourist (simulated Paystack refund)"
+    if paystack_live() and b.get("paid_ref", "").count("-") == 2:
+        await paystack("POST", "/refund", json={"transaction": b["paid_ref"], "amount": c["refund_cents"]})
+        label = "Refund to tourist (Paystack test refund)"
+    await db.ledger.insert_one({"id": new_id(), "booking_ref": ref, "party": "TOURIST_REFUND", "party_id": u["id"], "label": label,
                                 "amount_cents": c["refund_cents"], "status": "REFUNDED", "created_at": iso(), "release_at": None})
     await db.gigs.update_many({"booking_ref": ref, "status": "OPEN"}, {"$set": {"status": "CLOSED"}})
     await db.gigs.update_many({"booking_ref": ref, "status": "ACCEPTED"}, {"$set": {"status": "CANCELLED"}})
@@ -208,7 +263,7 @@ async def cancel(ref: str, u=Depends(role("TOURIST"))):
     await notify(u, f"Booking {ref} cancelled", f"Your refund of {rands(c['refund_cents'])} is on its way.", f"/bookings/{ref}")
     for g in gigs:
         if g.get("holder_id"):
-            h = await db.users.find_one({"id": g["holder_id"]}, P)
+            h = await db.users.find_one({"id": g["holder_id"]}, {"_id": 0})
             await notify(h, f"Gig for {ref} cancelled", "The tourist cancelled. You keep 10 percent of your share.", "/crew/earnings")
     return c
 
@@ -260,8 +315,8 @@ async def review(ref: str, body: ReviewIn, u=Depends(role("TOURIST"))):
         raise HTTPException(409, "You already reviewed this booking.")
     name = f"{u['first_name']} {u['last_name'][0]}." if body.show_name else "Verified traveller"
     targets = {l["operator_id"]: l["operator_name"] for l in b["quote"]["lines"]}
-    for g in await db.gigs.find({"booking_ref": ref, "holder_id": {"$ne": None}}, P).to_list(10):
-        h = await db.users.find_one({"id": g["holder_id"]}, P)
+    for g in await db.gigs.find({"booking_ref": ref, "holder_id": {"$ne": None}}, {"_id": 0}).to_list(10):
+        h = await db.users.find_one({"id": g["holder_id"]}, {"_id": 0})
         targets[h["id"]] = f"{h['first_name']} {h['last_name']} ({g['kind'].lower()})"
     targets["EXPERIENCE"] = "Whole experience"
     for tid, tname in targets.items():
@@ -293,15 +348,15 @@ async def sos(body: SosIn, u=Depends(role("TOURIST"))):
                              "tourist_phone": dec(u.get("phone_enc")), "lat": body.lat, "lng": body.lng, "note": body.note,
                              "status": "SENT", "responder": None, "at": iso(), "incident_notes": []})
     loc = f"https://maps.google.com/?q={body.lat},{body.lng}" if body.lat is not None else "location not shared"
-    for g in await db.gigs.find({"booking_ref": b["ref"], "holder_id": {"$ne": None}}, P).to_list(10):
-        h = await db.users.find_one({"id": g["holder_id"]}, P)
+    for g in await db.gigs.find({"booking_ref": b["ref"], "holder_id": {"$ne": None}}, {"_id": 0}).to_list(10):
+        h = await db.users.find_one({"id": g["holder_id"]}, {"_id": 0})
         await notify(h, "SOS ALERT", f"{b['lead_name']} ({dec(u.get('phone_enc'))}) needs help. {loc}", f"/crew/sos/{sid}")
     return {"id": sid, "at": iso()}
 
 
 @r.get("/sos/{sid}")
 async def sos_get(sid: str, u=Depends(role("TOURIST", "GUIDE", "SECURITY", "ADMIN"))):
-    s = await db.sos.find_one({"id": sid}, P)
+    s = await db.sos.find_one({"id": sid}, {"_id": 0})
     if not s:
         raise HTTPException(404, "Not found")
     if u["role"] == "TOURIST" and s["tourist_id"] != u["id"]:
@@ -315,7 +370,7 @@ async def sos_get(sid: str, u=Depends(role("TOURIST", "GUIDE", "SECURITY", "ADMI
 async def sos_respond(sid: str, u=Depends(role("GUIDE", "SECURITY"))):
     s = await sos_get(sid, u)
     await db.sos.update_one({"id": sid}, {"$set": {"status": "RESPONDING", "responder": f"{u['first_name']} {u['last_name']}", "responded_at": iso()}})
-    t = await db.users.find_one({"id": s["tourist_id"]}, P)
+    t = await db.users.find_one({"id": s["tourist_id"]}, {"_id": 0})
     await notify(t, "Help is on the way", f"{u['first_name']} is responding to your alert.", f"/sos", channels=("inapp", "whatsapp"))
     return {"ok": True}
 
@@ -334,7 +389,7 @@ async def sos_note(sid: str, body: NoteIn, u=Depends(role("SECURITY", "GUIDE", "
 # ---------- notifications, profile, POPIA ----------
 @r.get("/notifications")
 async def notifications(u=Depends(current_user)):
-    items = await db.notifications.find({"user_id": u["id"]}, P).sort("at", -1).to_list(100)
+    items = await db.notifications.find({"user_id": u["id"]}, {"_id": 0}).sort("at", -1).to_list(100)
     await db.notifications.update_many({"user_id": u["id"]}, {"$set": {"read": True}})
     return items
 
@@ -362,10 +417,10 @@ async def update_me(body: ProfileIn, u=Depends(role(*["TOURIST", "GUIDE", "SECUR
 @r.get("/me/export")
 async def export_me(u=Depends(current_user)):
     from core import public_user
-    data = {"profile": public_user(u), "consents": await db.consents.find({"user_id": u["id"]}, P).to_list(50),
+    data = {"profile": public_user(u), "consents": await db.consents.find({"user_id": u["id"]}, {"_id": 0}).to_list(50),
             "bookings": await db.bookings.find({"tourist_id": u["id"]}, {"_id": 0, "quote": 0}).to_list(100),
             "documents": await db.documents.find({"user_id": u["id"]}, {"_id": 0, "file": 0}).to_list(50),
-            "notifications": await db.notifications.find({"user_id": u["id"]}, P).to_list(200)}
+            "notifications": await db.notifications.find({"user_id": u["id"]}, {"_id": 0}).to_list(200)}
     await audit(u, "POPIA_DATA_EXPORT", u["id"])
     return data
 
@@ -385,7 +440,7 @@ async def data_request(body: DataReqIn, u=Depends(current_user)):
 
 @r.get("/me/data-requests")
 async def my_data_requests(u=Depends(current_user)):
-    return await db.data_requests.find({"user_id": u["id"]}, P).sort("at", -1).to_list(50)
+    return await db.data_requests.find({"user_id": u["id"]}, {"_id": 0}).sort("at", -1).to_list(50)
 
 
 class FeedbackIn(BaseModel):
@@ -402,7 +457,7 @@ async def feedback(body: FeedbackIn, u=Depends(current_user)):
 async def my_reviews(u=Depends(current_user)):
     target = u.get("operator_id") or u["id"]
     return {"reviews": await db.reviews.find({"target_id": target, "removed": False}, {"_id": 0, "reviewer_id": 0}).to_list(100),
-            "warnings": await db.warnings.find({"user_id": u["id"]}, P).to_list(50)}
+            "warnings": await db.warnings.find({"user_id": u["id"]}, {"_id": 0}).to_list(50)}
 
 
 # ---------- documents (private bucket) ----------
@@ -426,9 +481,7 @@ async def upload_document(doc_type: str = Form(...), expires_at: str = Form(""),
     data = await file.read(10 * 1024 * 1024 + 1)
     if len(data) > 10 * 1024 * 1024:
         raise HTTPException(400, "Files must be under 10 MB.")
-    (UPLOAD_DIR / "private").mkdir(parents=True, exist_ok=True)
-    name = new_id() + ALLOWED[file.content_type]
-    (UPLOAD_DIR / "private" / name).write_bytes(data)
+    name = await media.put_object(f"private/docs/{u['id']}/{new_id()}{ALLOWED[file.content_type]}", data, file.content_type)
     await db.documents.update_many({"user_id": u["id"], "doc_type": doc_type, "status": {"$ne": "SUPERSEDED"}}, {"$set": {"status": "SUPERSEDED"}})
     await db.documents.insert_one({"id": new_id(), "user_id": u["id"], "doc_type": doc_type, "file": name, "filename": file.filename[:80],
                                    "status": "PENDING", "expires_at": expires_at or None, "uploaded_at": iso()})
@@ -438,9 +491,47 @@ async def upload_document(doc_type: str = Form(...), expires_at: str = Form(""),
 
 @r.get("/documents/{did}/file")
 async def document_file(did: str, u=Depends(current_user)):
-    d = await db.documents.find_one({"id": did}, P)
+    d = await db.documents.find_one({"id": did}, {"_id": 0})
     if not d or (u["role"] != "ADMIN" and d["user_id"] != u["id"]) or not d["file"]:
         raise HTTPException(404, "Not found")
     if u["role"] == "ADMIN":
         await audit(u, "DOCUMENT_VIEWED", did, d["doc_type"])
-    return FileResponse(UPLOAD_DIR / "private" / d["file"], filename=d["filename"])
+    data, _ = await media.get_object(d["file"])
+    ext = d["file"].rsplit(".", 1)[-1]
+    ctype = {"pdf": "application/pdf", "jpg": "image/jpeg", "png": "image/png"}[ext]
+    return Response(content=data, media_type=ctype, headers={"Content-Disposition": f'inline; filename="{d["id"]}.{ext}"', "Cache-Control": "no-store"})
+
+
+# ---------- voice (Emergent Universal Key: whisper-1 and tts-1) ----------
+@r.post("/voice/transcribe")
+async def voice_transcribe(file: UploadFile = File(...), u=Depends(current_user)):
+    rate_limit(f"stt:{u['id']}", 10)
+    data = await file.read(10 * 1024 * 1024 + 1)
+    if len(data) > 10 * 1024 * 1024:
+        raise HTTPException(400, "Recording too long.")
+    try:
+        return {"text": await media.transcribe(data, "note.webm")}
+    except Exception:
+        raise HTTPException(502, "Could not understand the recording. Please try again or type it.")
+
+
+class SpeakIn(BaseModel):
+    text: str = Field(min_length=2, max_length=1500)
+
+
+@r.post("/voice/speak")
+async def voice_speak(body: SpeakIn, request: Request):
+    from core import ip_hash
+    rate_limit(f"tts:{ip_hash(request)}", 6)
+    key = hashlib.sha256(body.text.encode()).hexdigest()
+    cached = await db.files.find_one({"tts_hash": key}, {"_id": 0})
+    if cached:
+        data, _ = await media.get_object(cached["storage_path"])
+    else:
+        try:
+            data = await media.speak(body.text)
+        except Exception:
+            raise HTTPException(502, "Audio is not available right now.")
+        path = await media.put_object(f"public/tts/{key}.mp3", data, "audio/mpeg")
+        await db.files.insert_one({"id": new_id(), "storage_path": path, "content_type": "audio/mpeg", "public": True, "is_deleted": False, "tts_hash": key, "created_at": iso()})
+    return Response(content=data, media_type="audio/mpeg")

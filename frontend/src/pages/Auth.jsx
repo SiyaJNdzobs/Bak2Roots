@@ -1,11 +1,43 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api, fmt } from '../api';
 import { useAuth, homeFor } from '../App.jsx';
 import { useData } from './Public.jsx';
 
 export function Field({ label, testid, ...p }) {
-  return <label>{label}{p.type === 'textarea' ? <textarea rows={3} {...p} data-testid={testid} /> : <input {...p} data-testid={testid} />}</label>;
+  if (p.type !== 'textarea') return <label>{label}<input {...p} data-testid={testid} /></label>;
+  return <label>{label}<textarea rows={3} {...p} data-testid={testid} />
+    <VoiceButton testid={`${testid}-voice`} onText={(t) => p.onChange({ target: { value: [p.value, t].filter(Boolean).join(' '), type: 'textarea' } })} /></label>;
+}
+
+export function VoiceButton({ onText, testid }) {
+  const [state, setState] = useState(''); const rec = useRef(null);
+  const start = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true }); const chunks = [];
+      const mr = new MediaRecorder(stream); rec.current = mr;
+      mr.ondataavailable = (e) => chunks.push(e.data);
+      mr.onstop = async () => { stream.getTracks().forEach((t) => t.stop()); setState('Writing it down');
+        const fd = new FormData(); fd.append('file', new Blob(chunks, { type: 'audio/webm' }), 'note.webm');
+        try { const d = await api('/voice/transcribe', { method: 'POST', form: fd }); onText(d.text); setState(''); } catch (x) { setState(x.message); } };
+      mr.start(); setState('Recording');
+    } catch { setState('Microphone not available'); }
+  };
+  const stop = () => rec.current && rec.current.state === 'recording' && rec.current.stop();
+  return <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center', marginTop: 6, fontWeight: 400 }}>
+    <button type="button" className="btn small ghost" onClick={state === 'Recording' ? stop : start} data-testid={testid}>{state === 'Recording' ? 'Stop and use voice note' : 'Speak instead of typing'}</button>
+    {state && state !== 'Recording' && <span className="muted">{state}</span>}{state === 'Recording' && <span className="mono" style={{ color: 'var(--bad)' }}>Recording</span>}</span>;
+}
+
+export function ListenButton({ text, testid }) {
+  const [busy, setBusy] = useState(false); const audio = useRef(null);
+  const play = async () => {
+    if (audio.current) { audio.current.paused ? audio.current.play() : audio.current.pause(); return; }
+    setBusy(true);
+    try { const r = await fetch(`${process.env.REACT_APP_BACKEND_URL}/api/voice/speak`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 1500) }) });
+      if (!r.ok) throw new Error(); audio.current = new Audio(URL.createObjectURL(await r.blob())); audio.current.play(); } catch { alert('Audio is not available right now.'); } finally { setBusy(false); }
+  };
+  return <button type="button" className="btn small ghost" onClick={play} disabled={busy} data-testid={testid}>{busy ? 'Preparing audio' : 'Listen'}</button>;
 }
 
 export function Login() {

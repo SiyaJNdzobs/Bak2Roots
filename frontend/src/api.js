@@ -17,6 +17,7 @@ export async function api(path, { method = 'GET', body, form } = {}) {
 }
 
 export const fileUrl = (path) => `${BASE}/api${path}`;
+export const src = (u) => (u && u.startsWith('/api') ? `${BASE}${u}` : u);
 export const R = (c) => 'R' + (c / 100).toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 export const CATS = ['TRANSPORT', 'ACCOMMODATION', 'ADVENTURE', 'CULTURAL', 'ENTERTAINMENT', 'DINING', 'NIGHTLIFE'];
 export const catName = (c) => ({ TRANSPORT: 'Transport', ACCOMMODATION: 'Accommodation', ADVENTURE: 'Adventure and nature', CULTURAL: 'Cultural sightseeing', ENTERTAINMENT: 'Live entertainment and storytelling', DINING: 'Dining', NIGHTLIFE: 'Safe nightlife' }[c] || c);

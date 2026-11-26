@@ -168,3 +168,8 @@ public/workbox-*.js
 # IDE
 .vscode/
 .idea/
+
+# local-only credentials
+memory/test_credentials.md
+backend/.vtask
+backend/uploads/

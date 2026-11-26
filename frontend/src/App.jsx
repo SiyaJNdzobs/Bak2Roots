@@ -3,7 +3,7 @@ import { Routes, Route, NavLink, Link, Navigate, useNavigate, useLocation } from
 import { api } from './api';
 import { Home, PackagePage, Catalog, Tour, Reviews, OperatorPage, GuidePage, Terms } from './pages/Public.jsx';
 import { Login, Signup, ChangePassword, Pending } from './pages/Auth.jsx';
-import { Plan, Checkout, PaySim, Bookings, BookingDetail, Sos, Offline } from './pages/Tourist.jsx';
+import { Plan, Checkout, PaySim, PaymentCallback, Bookings, BookingDetail, Sos, Offline } from './pages/Tourist.jsx';
 import { CrewHome } from './pages/Crew.jsx';
 import { OperatorHome } from './pages/Operator.jsx';
 import { Admin } from './pages/Admin.jsx';
@@ -87,6 +87,7 @@ export default function App() {
           <Route path="/pending" element={<Guard roles={['GUIDE', 'SECURITY', 'OPERATOR']}><Pending /></Guard>} />
           <Route path="/checkout" element={<Guard roles={T}><Checkout /></Guard>} />
           <Route path="/pay/:ref" element={<Guard roles={T}><PaySim /></Guard>} />
+          <Route path="/payment/callback" element={<Guard roles={T}><PaymentCallback /></Guard>} />
           <Route path="/bookings" element={<Guard roles={T}><Bookings /></Guard>} />
           <Route path="/bookings/:ref" element={<Guard roles={T}><BookingDetail /></Guard>} />
           <Route path="/sos" element={<Guard roles={T}><Sos /></Guard>} />

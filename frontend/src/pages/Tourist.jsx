@@ -3,7 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { api, R, CATS, catName, unitName, fileUrl, fmt } from '../api';
 import { useAuth } from '../App.jsx';
 import { useData } from './Public.jsx';
-import { Field } from './Auth.jsx';
+import { Field, ListenButton } from './Auth.jsx';
 
 const getPlan = () => JSON.parse(localStorage.getItem('b2r_plan') || '{"guests":2,"days":3,"items":[],"pairs":1}');
 
@@ -63,7 +63,8 @@ export function Checkout() {
   const [q, setQ] = useState(null);
   const confirm = async () => { setErr(''); try {
     const body = { guests: +p.guests, days: +p.days, start_date: p.start_date, pairs: +p.pairs, items: p.items.map(({ listing_id, qty }) => ({ listing_id, qty })), arrival: a, guest_names: names };
-    const { ref } = await api('/bookings', { method: 'POST', body }); const pay = await api(`/payments/initialize/${ref}`, { method: 'POST' }); nav(pay.authorization_url);
+    const { ref } = await api('/bookings', { method: 'POST', body }); const pay = await api(`/payments/initialize/${ref}`, { method: 'POST', body: { callback_url: `${window.location.origin}/payment/callback` } });
+    if (pay.simulated) nav(pay.authorization_url); else window.location.href = pay.authorization_url;
   } catch (x) { setErr(x.message); } };
   useEffect(() => { if (step === 3) api('/quote', { method: 'POST', body: { guests: +p.guests, days: +p.days, start_date: p.start_date, items: p.items.map(({ listing_id, qty }) => ({ listing_id, qty })), pairs: +p.pairs } }).then(setQ); }, [step]);
   return <div className="wrap fade"><section style={{ maxWidth: 680 }}><div className="kicker">Step {step} of 3</div>
@@ -84,6 +85,14 @@ export function Checkout() {
       {err && <div className="err" data-testid="checkout-error">{err}</div>}
       <p><button className="btn ghost" onClick={() => setStep(2)}>Back</button> <button className="btn" onClick={confirm} data-testid="pay-with-paystack-btn">Pay with Paystack</button></p></>}
   </section></div>;
+}
+
+export function PaymentCallback() {
+  const nav = useNavigate(); const [err, setErr] = useState(''); const done = useRef(false);
+  useEffect(() => { if (done.current) return; done.current = true;
+    const p = new URLSearchParams(window.location.search); const ref = p.get('reference') || p.get('trxref');
+    api(`/payments/verify/${ref}`).then((d) => nav(`/bookings/${d.ref}`, { replace: true })).catch((x) => setErr(x.message)); }, []);
+  return <div className="wrap"><section><h2>Confirming your payment with Paystack</h2>{err && <div className="err">{err}</div>}</section></div>;
 }
 
 export function PaySim() {
@@ -120,7 +129,7 @@ export function BookingDetail() {
     <h3>Your people</h3><div className="list">
       <div className="row"><span>Driver</span><span>{b.transport ? `${b.transport.driver}, ${b.transport.driver_phone}, ${b.transport.vehicle}` : 'Being assigned by the operator'}</span></div>
       {b.crew.map((c, i) => <div className="row" key={i} data-testid="crew-row"><span>{c.kind === 'GUIDE' ? 'Guide' : 'Security'}</span><span>{c.name ? <><Link to={`/guides/${c.id}`}>{c.name}</Link> <a href={`https://wa.me/${c.phone.replace(/\D/g, '')}`}>WhatsApp</a></> : `Assigning your ${c.kind === 'GUIDE' ? 'guide' : 'security'}`}</span></div>)}</div>
-    <h3 style={{ marginTop: 28 }}>Itinerary</h3>{b.quote.lines.map((l) => <div className="row" key={l.listing_id}><span>{l.name}</span><span className="muted">{l.label}</span></div>)}
+    <h3 style={{ marginTop: 28 }}>Itinerary <ListenButton text={`Your trip ${b.ref}, from ${b.start_date} to ${b.end_date}, for ${b.guests} guests. ${b.quote.lines.map((l) => `${l.name}, ${l.label}`).join('. ')}.`} testid="itinerary-listen-btn" /></h3>{b.quote.lines.map((l) => <div className="row" key={l.listing_id}><span>{l.name}</span><span className="muted">{l.label}</span></div>)}
     <h3 style={{ marginTop: 28 }}>Timeline</h3><div className="tl">{b.timeline.map((t, i) => <div key={i}><span className="mono muted">{fmt(t.at)}</span><br />{t.text}</div>)}</div>
     {b.status === 'COMPLETED' && !b.reviewed && <div className="card" style={{ marginTop: 28 }} data-testid="review-form"><h3>Review your trip</h3>
       {targets.map(([id, n]) => <label key={id}>{n}<select value={rv.ratings[id] || ''} onChange={(e) => setRv({ ...rv, ratings: { ...rv.ratings, [id]: e.target.value } })} data-testid={`review-rating-${id}`}><option value="">Skip</option>{[5, 4, 3, 2, 1].map((x) => <option key={x}>{x}</option>)}</select></label>)}

@@ -59,7 +59,7 @@ def set_cookie(resp, token):
 @r.post("/auth/login")
 async def login(body: LoginIn, request: Request, response: Response):
     rate_limit(f"login:{ip_hash(request)}", 10)
-    u = await db.users.find_one({"email": body.email.lower()}, P)
+    u = await db.users.find_one({"email": body.email.lower()}, {"_id": 0})
     generic = HTTPException(401, "Email or password is incorrect.")
     if not u:
         raise generic
@@ -176,14 +176,14 @@ async def emergency():
 @r.get("/packages")
 async def packages():
     out = []
-    for p in await db.packages.find({}, P).to_list(20):
+    for p in await db.packages.find({}, {"_id": 0}).to_list(20):
         out.append({**p, "quote": await build_quote(p["guests"], p["days"], p["items"], 1)})
     return out
 
 
 @r.get("/packages/{slug}")
 async def package(slug: str):
-    p = await db.packages.find_one({"slug": slug}, P)
+    p = await db.packages.find_one({"slug": slug}, {"_id": 0})
     if not p:
         raise HTTPException(404, "Package not found")
     return {**p, "quote": await build_quote(p["guests"], p["days"], p["items"], 1)}
@@ -194,7 +194,7 @@ async def catalog(category: str = ""):
     q = {"status": "ACTIVE"}
     if category:
         q["category"] = category.upper()
-    return await db.listings.find(q, P).sort("price_cents", 1).to_list(200)
+    return await db.listings.find(q, {"_id": 0}).sort("price_cents", 1).to_list(200)
 
 
 @r.get("/operators/{oid}")
@@ -202,14 +202,14 @@ async def operator_profile(oid: str):
     o = await db.operators.find_one({"id": oid}, {"_id": 0, "phone_enc": 0})
     if not o:
         raise HTTPException(404, "Not found")
-    o["listings"] = await db.listings.find({"operator_id": oid, "status": "ACTIVE"}, P).to_list(20)
+    o["listings"] = await db.listings.find({"operator_id": oid, "status": "ACTIVE"}, {"_id": 0}).to_list(20)
     o["reviews"] = await db.reviews.find({"target_id": oid, "removed": False}, {"_id": 0, "reviewer_id": 0}).to_list(50)
     return o
 
 
 @r.get("/guides/{gid}")
 async def guide_profile(gid: str):
-    u = await db.users.find_one({"id": gid, "role": {"$in": ["GUIDE", "SECURITY"]}}, P)
+    u = await db.users.find_one({"id": gid, "role": {"$in": ["GUIDE", "SECURITY"]}}, {"_id": 0})
     if not u:
         raise HTTPException(404, "Not found")
     rv = await db.reviews.find({"target_id": gid, "removed": False}, {"_id": 0, "reviewer_id": 0}).to_list(50)
@@ -224,13 +224,13 @@ async def public_reviews(limit: int = 50):
 
 @r.get("/media/tour")
 async def tour_media():
-    return await db.settings.find_one({"key": "tour_video"}, P)
+    return await db.settings.find_one({"key": "tour_video"}, {"_id": 0})
 
 
 # ---------- planner ----------
 async def build_quote(guests, days, items, pairs):
     ids = [i["listing_id"] for i in items]
-    ls = {l["id"]: l for l in await db.listings.find({"id": {"$in": ids}, "status": "ACTIVE"}, P).to_list(100)}
+    ls = {l["id"]: l for l in await db.listings.find({"id": {"$in": ids}, "status": "ACTIVE"}, {"_id": 0}).to_list(100)}
     missing = [i for i in ids if i not in ls]
     if missing:
         raise HTTPException(400, "One of the items is no longer available.")
@@ -252,7 +252,7 @@ class PlanIn(BaseModel):
 
 async def plan_checks(b: PlanIn, exclude_ref=None):
     issues = []
-    ls = {l["id"]: l for l in await db.listings.find({"id": {"$in": [i.listing_id for i in b.items]}}, P).to_list(100)}
+    ls = {l["id"]: l for l in await db.listings.find({"id": {"$in": [i.listing_id for i in b.items]}}, {"_id": 0}).to_list(100)}
     transport = [ls[i.listing_id] for i in b.items if i.listing_id in ls and ls[i.listing_id]["category"] == "TRANSPORT"]
     for t in transport:
         if t.get("seats_max") and t["seats_max"] < b.guests:
@@ -286,7 +286,7 @@ class DraftIn(PlanIn):
 
 @r.get("/drafts")
 async def drafts(u=Depends(role("TOURIST"))):
-    return await db.drafts.find({"user_id": u["id"]}, P).sort("updated_at", -1).to_list(50)
+    return await db.drafts.find({"user_id": u["id"]}, {"_id": 0}).sort("updated_at", -1).to_list(50)
 
 
 @r.post("/drafts")

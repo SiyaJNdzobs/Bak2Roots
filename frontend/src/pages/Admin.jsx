@@ -61,8 +61,25 @@ function Media() {
   const [m, load] = useData('/media/tour'); const [msg, act] = useAct(load);
   const up = (e) => { e.preventDefault(); const fd = new FormData(); fd.append('file', e.target.file.files[0]); fd.append('caption', e.target.caption.value); act(() => api('/admin/media/tour', { method: 'POST', form: fd }), 'Video replaced on the home and tour pages.'); };
   return <><h2>Community tour video</h2><p>Current: {m?.kind === 'video' ? `uploaded video, ${m.updated_at && fmt(m.updated_at)}` : 'aerial placeholder'}. The video can be replaced at any time but never removed, so the frame is never empty.</p>
-    <form onSubmit={up} className="card" style={{ maxWidth: 520 }}><label>Video file (MP4 or WebM, 16:9, under 300 MB)<input name="file" type="file" accept="video/mp4,video/webm" required data-testid="video-file-input" /></label>
-      <label>Caption<input name="caption" defaultValue={m?.caption} data-testid="video-caption-input" /></label><p><button className="btn" data-testid="replace-video-btn">Replace video</button></p></form>{msg && <div className="okmsg">{msg}</div>}</>;
+    <form onSubmit={up} className="card" style={{ maxWidth: 520 }}><label>Video file (MP4 or WebM, 16:9, under 200 MB)<input name="file" type="file" accept="video/mp4,video/webm" required data-testid="video-file-input" /></label>
+      <label>Caption<input name="caption" defaultValue={m?.caption} data-testid="video-caption-input" /></label><p><button className="btn" data-testid="replace-video-btn">Replace video</button></p></form>{msg && <div className="okmsg">{msg}</div>}<Generate /></>;
+}
+
+function Generate() {
+  const [pk] = useData('/packages'); const [task, setTask] = useState(null); const [err, setErr] = useState('');
+  const [v, setV] = useState('Realistic slow aerial drone shot gliding over the white fishermen cottages of Paternoster on the South African West Coast at golden hour, Atlantic waves on granite boulders, fishing boats on the beach, natural colours, documentary style');
+  const [img, setImg] = useState({ slug: '', prompt: 'Natural documentary photograph of the Langebaan lagoon on the South African West Coast, calm turquoise water, low fynbos dunes, a small guesthouse deck, soft daylight, no people' });
+  const run = async (body) => { setErr(''); try { const { id } = await api('/admin/generate', { method: 'POST', body }); setTask({ id, status: 'RUNNING' });
+    const t = setInterval(async () => { const s = await api(`/admin/generate/${id}`); setTask(s); if (s.status !== 'RUNNING') clearInterval(t); }, 5000); } catch (x) { setErr(x.message); } };
+  return <div className="card" style={{ marginTop: 28 }}><h3>Generate with AI (fal.ai through your Universal Key)</h3>
+    <p className="muted">A 10 second aerial video (Kling v3 Pro) replaces the tour video. A photo (Nano Banana Pro) replaces a package cover. Video takes a few minutes.</p>
+    <Field label="Video description" type="textarea" value={v} onChange={(e) => setV(e.target.value)} testid="gen-video-prompt" />
+    <p><button className="btn small" disabled={task?.status === 'RUNNING'} onClick={() => run({ kind: 'video', prompt: v })} data-testid="gen-video-btn">Generate aerial video</button></p>
+    <label>Package<select value={img.slug} onChange={(e) => setImg({ ...img, slug: e.target.value })} data-testid="gen-image-package"><option value="">Choose</option>{pk?.map((p) => <option key={p.slug} value={p.slug}>{p.title}</option>)}</select></label>
+    <Field label="Photo description" type="textarea" value={img.prompt} onChange={(e) => setImg({ ...img, prompt: e.target.value })} testid="gen-image-prompt" />
+    <p><button className="btn small" disabled={task?.status === 'RUNNING' || !img.slug} onClick={() => run({ kind: 'image', prompt: img.prompt, package_slug: img.slug })} data-testid="gen-image-btn">Generate package photo</button></p>
+    {task && <div className={task.status === 'FAILED' ? 'err' : 'okmsg'} data-testid="gen-status">{task.status === 'RUNNING' ? 'Generating, keep this page open' : task.status === 'DONE' ? 'Done. It is now live on the site.' : task.error}</div>}
+    {err && <div className="err">{err}</div>}</div>;
 }
 
 function Admins() {

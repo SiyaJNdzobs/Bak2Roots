@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useParams, useNavigate } from 'react-router-dom';
-import { api, R, CATS, catName, unitName, fileUrl } from '../api';
+import { api, R, CATS, catName, unitName, fileUrl, src } from '../api';
+import { ListenButton } from './Auth.jsx';
 
 export const DRONE_IMG = 'https://images.unsplash.com/photo-1610323410467-56256ed97112?w=1800&q=80';
 export const useData = (path, deps = []) => {
@@ -58,7 +59,7 @@ export function Home() {
         <div className="kicker">Featured packages</div><h2>Start from a ready trip, then make it yours</h2>
         {pk?.map((p) => (
           <div className="pkg" key={p.slug} data-testid={`package-card-${p.slug}`}>
-            <img src={p.image} alt={p.title} />
+            <img src={src(p.image)} alt={p.title} />
             <div className="body">
               <span className="tag">{p.guests} guests</span> <span className="tag">{p.days} days</span>
               <h3 style={{ marginTop: 14, fontSize: '1.7rem' }}>{p.title}</h3>
@@ -86,6 +87,7 @@ export function PackagePage() {
     <div className="wrap fade"><section className="split">
       <div>
         <div className="kicker">{p.guests} guests, {p.days} days, {q.nights} nights</div><h1 style={{ fontSize: '3rem' }}>{p.title}</h1><p className="lead">{p.summary}</p>
+        <p><ListenButton text={`${p.title}. ${p.summary} Included: ${q.lines.map((l) => l.name).join(', ')}.`} testid="package-listen-btn" /></p>
         <VideoSlot testid="package-video" />
         <h3 style={{ marginTop: 32 }}>What is included</h3>
         <div className="list">{q.lines.map((l) => <div className="row" key={l.listing_id}><div><b>{l.name}</b><br /><span className="muted">{catName(l.category)}, {l.label}</span></div><span className="mono">{R(l.amount_cents)}</span></div>)}
@@ -120,7 +122,7 @@ export function Catalog() {
 
 export function Tour() {
   return <div className="wrap fade"><section><div className="kicker">Virtual community tour</div><h1 style={{ fontSize: '3rem' }}>See the Weskus before you go</h1>
-    <VideoSlot testid="tour-page-video" /><p className="muted" style={{ marginTop: 16 }}>Captions: Langebaan lagoon, Paternoster fishing cottages, the Cape Columbine lighthouse, Hopefield farms and the Elands Bay caves.</p>
+    <VideoSlot testid="tour-page-video" /><p style={{ marginTop: 12 }}><ListenButton text="Welcome to the Weskus. From the Langebaan lagoon to the white fishing cottages of Paternoster, the Cape Columbine lighthouse, the farms of Hopefield and the caves of Elands Bay, this is a community you can book as one trip." testid="tour-listen-btn" /></p><p className="muted" style={{ marginTop: 16 }}>Captions: Langebaan lagoon, Paternoster fishing cottages, the Cape Columbine lighthouse, Hopefield farms and the Elands Bay caves.</p>
     <Link className="btn" to="/plan">Start planning</Link></section></div>;
 }
 
