@@ -1,0 +1,127 @@
+import React, { useState } from 'react';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { api, fmt } from '../api';
+import { useAuth, homeFor } from '../App.jsx';
+import { useData } from './Public.jsx';
+
+export function Field({ label, testid, ...p }) {
+  return <label>{label}{p.type === 'textarea' ? <textarea rows={3} {...p} data-testid={testid} /> : <input {...p} data-testid={testid} />}</label>;
+}
+
+export function Login() {
+  const [f, setF] = useState({ email: '', password: '' }); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  const { setUser } = useAuth(); const nav = useNavigate(); const [sp] = useSearchParams();
+  const submit = async (e) => {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try { const d = await api('/auth/login', { method: 'POST', body: f }); setUser(d.user); nav(d.user.must_change_password ? '/change-password' : sp.get('next') || homeFor(d.user)); }
+    catch (x) { setErr(x.message); } finally { setBusy(false); }
+  };
+  return (
+    <div className="wrap fade"><section style={{ maxWidth: 460 }}>
+      <h1 style={{ fontSize: '2.8rem' }}>Log in</h1>
+      <form onSubmit={submit} autoComplete="on">
+        <Field label="Email" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} testid="login-email-input" autoComplete="username" />
+        <Field label="Password" type="password" required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} testid="login-password-input" autoComplete="current-password" />
+        {err && <div className="err" data-testid="login-error">{err}</div>}
+        <p><button className="btn" disabled={busy} data-testid="login-submit-btn">{busy ? 'Checking' : 'Log in'}</button></p>
+      </form>
+      <p className="muted">Forgot your password? Email the compliance officer to reset it. New here? <Link to="/signup">Create an account</Link></p>
+    </section></div>
+  );
+}
+
+const ROLES = [['tourist', 'Tourist', 'Book and travel. Your account is live straight away.'], ['guide', 'Tour guide', 'Accept gigs and guide groups. Verified by an admin.'],
+  ['security', 'Security', 'Escort groups and respond to SOS alerts. PSIRA required.'], ['operator', 'Operator', 'List your stay, transport, activity or kitchen.']];
+
+export function Signup() {
+  const { role } = useParams();
+  if (!role) return (
+    <div className="wrap fade"><section><div className="kicker">Step 1</div><h1 style={{ fontSize: '3rem' }}>Who are you joining as?</h1>
+      <div className="grid2">{ROLES.map(([k, t, d], i) => <Link key={k} to={`/signup/${k}`} className="card" style={{ textDecoration: 'none' }} data-testid={`signup-role-${k}`}>
+        <div className="num">0{i + 1}</div><h3>{t}</h3><p className="muted">{d}</p></Link>)}</div>
+      <p className="muted">Admin accounts are never created here.</p></section></div>);
+  return <SignupForm role={role.toUpperCase()} />;
+}
+
+function SignupForm({ role }) {
+  const [terms] = useData(`/terms/${role}`, [role]);
+  const [f, setF] = useState({ first_name: '', last_name: '', email: '', phone: '', password: '', gender: '', languages: 'English', bio: '', business_name: '', category: 'ACCOMMODATION', address: '', price_rands: '',
+    bank_name: '', account_number: '', account_name: '', accept_terms: false, popia_consent: false });
+  const [err, setErr] = useState(''); const { setUser } = useAuth(); const nav = useNavigate();
+  const s = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const provider = role !== 'TOURIST';
+  const submit = async (e) => {
+    e.preventDefault(); setErr('');
+    const body = { role, first_name: f.first_name, last_name: f.last_name, email: f.email, phone: f.phone, password: f.password, gender: f.gender, bio: f.bio,
+      languages: f.languages.split(',').map((x) => x.trim()).filter(Boolean), business_name: f.business_name, category: f.category, address: f.address,
+      price_rands: Number(f.price_rands || 0), accept_terms: f.accept_terms, popia_consent: f.popia_consent, terms_version: terms?.version,
+      bank: provider ? { bank_name: f.bank_name, account_number: f.account_number, account_name: f.account_name } : null };
+    try { const d = await api('/auth/register', { method: 'POST', body }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); }
+  };
+  return (
+    <div className="wrap fade"><section className="split">
+      <form onSubmit={submit} data-testid="signup-form">
+        <div className="kicker">Step 2, {role.toLowerCase()} sign-up</div><h1 style={{ fontSize: '2.6rem' }}>Your details</h1>
+        <div className="grid2"><Field label="First name" required value={f.first_name} onChange={s('first_name')} placeholder="Thandi" testid="signup-first-name" />
+          <Field label="Surname" required value={f.last_name} onChange={s('last_name')} placeholder="Nkosi" testid="signup-last-name" /></div>
+        <Field label="Email" type="email" required value={f.email} onChange={s('email')} placeholder="you@example.co.za" testid="signup-email" />
+        <Field label="WhatsApp number" required value={f.phone} onChange={s('phone')} placeholder="+27 82 123 4567" testid="signup-phone" />
+        <Field label="Password (10 or more characters, letters and numbers)" type="password" required value={f.password} onChange={s('password')} placeholder="At least 10 characters" testid="signup-password" autoComplete="new-password" />
+        <label>Gender (optional)<select value={f.gender} onChange={s('gender')} data-testid="signup-gender"><option value="">Prefer not to say</option><option>Female</option><option>Male</option><option>Other</option></select></label>
+        {role === 'GUIDE' && <Field label="Languages you guide in, separated by commas" value={f.languages} onChange={s('languages')} placeholder="English, Afrikaans, isiXhosa" testid="signup-languages" />}
+        {role === 'OPERATOR' && <>
+          <Field label="Business name" required value={f.business_name} onChange={s('business_name')} placeholder="Lagoon Breeze Guesthouse" testid="signup-business-name" />
+          <label>Category<select value={f.category} onChange={s('category')} data-testid="signup-category">{['TRANSPORT', 'ACCOMMODATION', 'ADVENTURE', 'CULTURAL', 'ENTERTAINMENT', 'DINING', 'NIGHTLIFE'].map((c) => <option key={c}>{c}</option>)}</select></label>
+          <Field label="Business address" required value={f.address} onChange={s('address')} placeholder="Street, town, postal code" testid="signup-address" />
+          <Field label="Starting price in rand" type="number" required value={f.price_rands} onChange={s('price_rands')} placeholder="850" testid="signup-price" />
+        </>}
+        {provider && <><Field label="Short bio" type="textarea" value={f.bio} onChange={s('bio')} placeholder="Tell travellers about yourself" testid="signup-bio" />
+          <h3 style={{ marginTop: 26 }}>Payout account</h3><p className="muted">Sent straight to Paystack to create your payout recipient. Bak2Roots never stores bank details.</p>
+          <Field label="Bank" required value={f.bank_name} onChange={s('bank_name')} placeholder="Capitec" testid="signup-bank-name" />
+          <div className="grid2"><Field label="Account number" required value={f.account_number} onChange={s('account_number')} placeholder="Digits only" testid="signup-account-number" />
+            <Field label="Account holder" required value={f.account_name} onChange={s('account_name')} placeholder="Name on the account" testid="signup-account-name" /></div></>}
+        <label className="check"><input type="checkbox" checked={f.accept_terms} onChange={s('accept_terms')} data-testid="signup-accept-terms" /> I accept the {role.toLowerCase()} terms, version {terms?.version}.</label>
+        <label className="check"><input type="checkbox" checked={f.popia_consent} onChange={s('popia_consent')} data-testid="signup-popia-consent" /> I have read the POPIA notice and agree to Bak2Roots processing my details for this purpose.</label>
+        {err && <div className="err" data-testid="signup-error">{err}</div>}
+        <p><button className="btn" data-testid="signup-submit-btn">Continue</button></p>
+      </form>
+      <aside className="summary"><div className="kicker">Terms, version {terms?.version}</div><p style={{ fontSize: '.92rem' }}>{terms?.body}</p>
+        <p className="muted" style={{ fontSize: '.85rem' }}>We never ask for race, background, ID or passport numbers.</p></aside>
+    </section></div>
+  );
+}
+
+export function ChangePassword() {
+  const [f, setF] = useState({ current: '', new: '', confirm: '' }); const [err, setErr] = useState('');
+  const { setUser } = useAuth(); const nav = useNavigate();
+  const submit = async (e) => {
+    e.preventDefault(); setErr('');
+    if (f.new !== f.confirm) return setErr('The new passwords do not match.');
+    try { const d = await api('/auth/change-password', { method: 'POST', body: { current: f.current, new: f.new } }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); }
+  };
+  return <div className="wrap fade"><section style={{ maxWidth: 460 }}><h1 style={{ fontSize: '2.6rem' }}>Set your own password</h1><p className="muted">You signed in with a default or temporary password. Choose a new one to continue.</p>
+    <form onSubmit={submit}><Field label="Current password" type="password" required value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} testid="cp-current" />
+      <Field label="New password" type="password" required value={f.new} onChange={(e) => setF({ ...f, new: e.target.value })} testid="cp-new" autoComplete="new-password" />
+      <Field label="Repeat new password" type="password" required value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} testid="cp-confirm" autoComplete="new-password" />
+      {err && <div className="err" data-testid="cp-error">{err}</div>}<p><button className="btn" data-testid="cp-submit-btn">Save password</button></p></form></section></div>;
+}
+
+export function Pending() {
+  const { user } = useAuth(); const [d, load] = useData('/documents'); const [type, setType] = useState(''); const [exp, setExp] = useState(''); const [msg, setMsg] = useState('');
+  const upload = async (e) => {
+    e.preventDefault(); const fd = new FormData(); fd.append('doc_type', type || d.required[0]); fd.append('expires_at', exp); fd.append('file', e.target.file.files[0]);
+    try { await api('/documents', { method: 'POST', form: fd }); setMsg('Uploaded. An admin will review it.'); load(); } catch (x) { setMsg(x.message); }
+  };
+  if (!d) return <div className="wrap"><p>Loading</p></div>;
+  return <div className="wrap fade"><section className="split"><div>
+    <div className="kicker">Account status: {user.status.replace('_', ' ').toLowerCase()}</div><h1 style={{ fontSize: '2.6rem' }}>Your documents</h1>
+    {user.status !== 'ACTIVE' && <p>An admin checks every document remotely. When all are approved your account becomes active and you are notified.</p>}
+    <div className="list">{d.documents.filter((x) => x.status !== 'SUPERSEDED').map((x) => <div className="row" key={x.id} data-testid="doc-row"><span>{x.doc_type.replace(/_/g, ' ').toLowerCase()}{x.expires_at && <span className="muted"> expires {x.expires_at.slice(0, 10)}</span>}{x.reason && <span className="muted"> ({x.reason})</span>}</span>
+      <span className={`tag ${x.status === 'APPROVED' ? 'ok' : x.status === 'PENDING' ? 'warn' : 'bad'}`}>{x.status}</span></div>)}
+      {d.missing.map((m) => <div className="row" key={m}><span>{m.replace(/_/g, ' ').toLowerCase()}</span><span className="tag bad">Missing</span></div>)}</div></div>
+    <form className="summary" onSubmit={upload}><h3>Upload or renew</h3>
+      <label>Document<select value={type} onChange={(e) => setType(e.target.value)} data-testid="doc-type-select">{d.required.map((r) => <option key={r} value={r}>{r.replace(/_/g, ' ').toLowerCase()}</option>)}</select></label>
+      <Field label="Expiry date (if it has one)" type="date" value={exp} onChange={(e) => setExp(e.target.value)} testid="doc-expiry-input" />
+      <label>File (PDF, JPG or PNG, under 10 MB)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-testid="doc-file-input" /></label>
+      {msg && <div className="okmsg">{msg}</div>}<p><button className="btn" data-testid="doc-upload-btn">Upload</button></p></form></section></div>;
+}

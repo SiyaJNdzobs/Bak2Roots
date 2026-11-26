@@ -1,0 +1,98 @@
+import React, { useState } from 'react';
+import { NavLink, Routes, Route } from 'react-router-dom';
+import { api, R, fmt, fileUrl } from '../api';
+import { useAuth } from '../App.jsx';
+import { useData } from './Public.jsx';
+import { Field } from './Auth.jsx';
+
+const LINKS = [['', 'Overview'], ['verification', 'Verification'], ['users', 'Users'], ['bookings', 'Bookings'], ['gigs', 'Gigs'], ['sos', 'SOS'], ['finance', 'Finance and ledger'],
+  ['catalog', 'Price requests'], ['reviews', 'Reviews'], ['feedback', 'Feedback'], ['popia', 'POPIA requests'], ['outbox', 'Email and WhatsApp log'], ['audit', 'Audit log'], ['media', 'Tour video'], ['admins', 'Admins']];
+
+function useAct(reload) {
+  const [msg, setMsg] = useState('');
+  const act = async (fn, ok) => { setMsg(''); try { const r = await fn(); setMsg(ok || JSON.stringify(r)); reload && reload(); } catch (x) { setMsg(x.message); } };
+  return [msg, act];
+}
+
+function Overview() {
+  const [o, load] = useData('/admin/overview'); const [msg, act] = useAct(load);
+  if (!o) return <p>Loading</p>;
+  const s = [['Paid bookings', o.bookings_paid], ['Gross collected', R(o.gross_cents)], ['Bak2Roots commission', R(o.commission_cents)], ['Paid out', R(o.paid_out_cents)], ['Local income generated', R(o.local_income_cents)],
+    ['Open gigs', o.open_gigs], ['Documents to verify', o.pending_docs], ['Accounts pending', o.pending_users], ['Unanswered SOS', o.open_sos], ['Failed transfers', o.failed_transfers], ['Open POPIA requests', o.open_popia], ['Price requests', o.price_requests]];
+  return <><h2>Overview</h2><div className="grid3">{s.map(([l, v]) => <div className="stat" key={l} data-testid={`stat-${l.toLowerCase().replace(/ /g, '-')}`}><span className="muted">{l}</span><b>{v}</b></div>)}</div>
+    <p className="muted" style={{ marginTop: 16 }}>People: {Object.entries(o.people).map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}</p>
+    <div className="card tint" style={{ marginTop: 20 }}><b>Scheduled jobs</b><p className="muted">Payouts, trip completion, document expiry, SOS escalation and GPS purge. In production a scheduler calls this every 15 minutes.</p>
+      <button className="btn" onClick={() => act(() => api('/admin/jobs/run', { method: 'POST' }))} data-testid="run-jobs-btn">Run jobs now</button>{msg && <div className="okmsg mono" data-testid="jobs-result">{msg}</div>}</div></>;
+}
+
+function Verification() {
+  const [v, load] = useData('/admin/verification'); const [msg, act] = useAct(load);
+  const decide = (id, approve) => { const reason = approve ? '' : window.prompt('Reason for rejecting'); if (!approve && !reason) return; act(() => api(`/admin/documents/${id}/decide`, { method: 'POST', body: { approve, reason } }), 'Saved.'); };
+  if (!v) return <p>Loading</p>;
+  return <><h2>Verification queue</h2>{msg && <div className="okmsg">{msg}</div>}
+    <h3>Documents</h3><table><tbody>{v.documents.map((d) => <tr key={d.id} data-testid="verify-doc-row"><td>{d.owner} <span className="muted">{d.owner_role}</span></td><td>{d.doc_type.replace(/_/g, ' ').toLowerCase()}</td><td>{d.expires_at?.slice(0, 10)}</td>
+      <td><a href={fileUrl(`/documents/${d.id}/file`)} target="_blank" rel="noreferrer">View</a></td><td><button className="btn small" onClick={() => decide(d.id, true)} data-testid="approve-doc-btn">Approve</button> <button className="btn small ghost" onClick={() => decide(d.id, false)}>Reject</button></td></tr>)}</tbody></table>
+    {!v.documents.length && <p className="muted">No documents waiting.</p>}
+    <h3 style={{ marginTop: 24 }}>Accounts waiting</h3>{v.users.map((u) => <div className="row" key={u.id}><span>{u.first_name} {u.last_name}, {u.role.toLowerCase()}, {u.email}</span>
+      <button className="btn small" onClick={() => act(() => api(`/admin/users/${u.id}/status`, { method: 'POST', body: { status: 'ACTIVE', reason: 'All documents verified' } }), 'Account activated.')} data-testid="activate-user-btn">Activate</button></div>)}
+    <h3 style={{ marginTop: 24 }}>Drivers and vehicles</h3>{[...v.drivers.map((d) => ['driver', d.id, d.name]), ...v.vehicles.map((x) => ['vehicle', x.id, `${x.label} ${x.registration}`])].map(([k, id, n]) =>
+      <div className="row" key={id}><span>{k}: {n}</span><button className="btn small" onClick={() => act(() => api(`/admin/fleet/${k}/${id}/decide`, { method: 'POST', body: { approve: true } }), 'Verified.')}>Approve</button></div>)}</>;
+}
+
+function Users() {
+  const [role, setRole] = useState(''); const [us, load] = useData(`/admin/users?role_name=${role}`, [role]); const [msg, act] = useAct(load); const { user } = useAuth();
+  const status = (id, s) => { const reason = window.prompt(`Reason to set ${s.toLowerCase()}`); reason && act(() => api(`/admin/users/${id}/status`, { method: 'POST', body: { status: s, reason } }), 'Updated.'); };
+  const warn = (id) => { const text = window.prompt('Private warning text'); text && act(() => api(`/admin/users/${id}/warning`, { method: 'POST', body: { text } }), 'Warning issued.'); };
+  const reset = (id) => { const p = window.prompt('Temporary password, 10 or more characters with letters and numbers'); p && act(() => api(`/admin/users/${id}/reset-password`, { method: 'POST', body: { temp_password: p } }), 'Password reset. They must change it at next login.'); };
+  return <><h2>Users</h2><div className="tabs">{['', 'TOURIST', 'GUIDE', 'SECURITY', 'OPERATOR', 'ADMIN'].map((r) => <button key={r} className={role === r ? 'on' : ''} onClick={() => setRole(r)}>{r ? r.toLowerCase() : 'all'}</button>)}</div>
+    {msg && <div className="okmsg">{msg}</div>}<table><tbody>{us?.map((u) => <tr key={u.id} data-testid="user-row"><td>{u.first_name} {u.last_name}<br /><span className="muted mono">{u.email}</span></td><td>{u.role.toLowerCase()} {u.admin_function}</td><td><span className="tag">{u.status}</span> {u.warnings ? `${u.warnings} warnings` : ''}</td>
+      <td>{u.role !== 'ADMIN' && <><button className="btn small ghost" onClick={() => status(u.id, 'PAUSED')}>Pause</button> <button className="btn small ghost" onClick={() => status(u.id, 'SUSPENDED')}>Suspend</button> <button className="btn small ghost" onClick={() => status(u.id, 'ACTIVE')}>Reactivate</button> <button className="btn small ghost" onClick={() => warn(u.id)}>Warn</button> </>}
+        {(u.role !== 'ADMIN' || user.admin_level === 'MASTER') && u.id !== user.id && <button className="btn small ghost" onClick={() => reset(u.id)}>Reset password</button>}</td></tr>)}</tbody></table></>;
+}
+
+function ListView({ what, title, cols, actions }) {
+  const [rows, load] = useData(`/admin/list/${what}`, [what]); const [msg, act] = useAct(load);
+  return <><h2>{title}</h2><p><a className="btn small ghost" href={fileUrl(`/admin/export/${what}.csv`)} data-testid={`export-${what}`}>Export CSV</a></p>{msg && <div className="okmsg">{msg}</div>}
+    <table><thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}{actions && <th />}</tr></thead><tbody>{rows?.map((r) => <tr key={r.id || r.ref}>{cols.map(([k, , f]) => <td key={k}>{f ? f(r[k], r) : String(r[k] ?? '')}</td>)}{actions && <td>{actions(r, act)}</td>}</tr>)}</tbody></table>
+    {rows && !rows.length && <p className="muted">Nothing here yet.</p>}</>;
+}
+
+function Media() {
+  const [m, load] = useData('/media/tour'); const [msg, act] = useAct(load);
+  const up = (e) => { e.preventDefault(); const fd = new FormData(); fd.append('file', e.target.file.files[0]); fd.append('caption', e.target.caption.value); act(() => api('/admin/media/tour', { method: 'POST', form: fd }), 'Video replaced on the home and tour pages.'); };
+  return <><h2>Community tour video</h2><p>Current: {m?.kind === 'video' ? `uploaded video, ${m.updated_at && fmt(m.updated_at)}` : 'aerial placeholder'}. The video can be replaced at any time but never removed, so the frame is never empty.</p>
+    <form onSubmit={up} className="card" style={{ maxWidth: 520 }}><label>Video file (MP4 or WebM, 16:9, under 300 MB)<input name="file" type="file" accept="video/mp4,video/webm" required data-testid="video-file-input" /></label>
+      <label>Caption<input name="caption" defaultValue={m?.caption} data-testid="video-caption-input" /></label><p><button className="btn" data-testid="replace-video-btn">Replace video</button></p></form>{msg && <div className="okmsg">{msg}</div>}</>;
+}
+
+function Admins() {
+  const { user } = useAuth(); const [f, setF] = useState({ first_name: '', last_name: '', email: '', function: '', temp_password: '' }); const [msg, act] = useAct();
+  if (user.admin_level !== 'MASTER') return <><h2>Admins</h2><p className="muted">Only the Master Admin adds admins and resets admin passwords.</p></>;
+  return <><h2>Add an admin</h2><div style={{ maxWidth: 480 }}>{Object.keys(f).map((k) => <Field key={k} label={k.replace('_', ' ')} type={k === 'temp_password' ? 'password' : 'text'} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} testid={`admin-add-${k}`} />)}
+    <p><button className="btn" onClick={() => act(() => api('/admin/admins', { method: 'POST', body: f }), 'Admin added. They must change the password at first login.')} data-testid="admin-add-btn">Add admin</button></p>{msg && <div className="okmsg">{msg}</div>}</div></>;
+}
+
+const t = (v) => fmt(v); const money = (v) => (v != null ? R(v) : '');
+const decideBtn = (url) => (r, act) => r.status === 'PENDING' || r.status === 'OPEN' ? <><button className="btn small" onClick={() => act(() => api(url(r), { method: 'POST', body: { approve: true, reason: 'Approved' } }), 'Done.')}>Approve</button> <button className="btn small ghost" onClick={() => act(() => api(url(r), { method: 'POST', body: { approve: false, reason: 'Declined' } }), 'Declined.')}>Decline</button></> : null;
+
+export function Admin() {
+  return <div className="wrap side fade"><nav>{LINKS.map(([to, l]) => <NavLink key={to} to={`/admin/${to}`} end data-testid={`admin-nav-${to || 'overview'}`}>{l}</NavLink>)}</nav><div>
+    <Routes>
+      <Route index element={<Overview />} />
+      <Route path="verification" element={<Verification />} />
+      <Route path="users" element={<Users />} />
+      <Route path="bookings" element={<ListView what="bookings" title="Bookings" cols={[['ref', 'Ref'], ['lead_name', 'Lead booker'], ['start_date', 'Start'], ['guests', 'Guests'], ['status', 'Status'], ['quote', 'Total', (q) => R(q.total_cents)]]} />} />
+      <Route path="gigs" element={<ListView what="gigs" title="Gigs" cols={[['booking_ref', 'Booking'], ['kind', 'Kind'], ['slot', 'Slot'], ['start_date', 'Start'], ['status', 'Status'], ['share_cents', 'Share', money]]} />} />
+      <Route path="sos" element={<ListView what="sos" title="SOS alerts" cols={[['at', 'Time', t], ['booking_ref', 'Booking'], ['tourist_name', 'Tourist'], ['status', 'Status'], ['responder', 'Responder'], ['incident_notes', 'Notes', (n) => n.map((x) => x.text).join('; ')]]} />} />
+      <Route path="finance" element={<ListView what="ledger" title="Ledger and payouts (Paystack Transfers SIMULATED)" cols={[['booking_ref', 'Booking'], ['label', 'Party'], ['amount_cents', 'Amount', money], ['status', 'Status'], ['release_at', 'Release', t], ['paid_at', 'Paid', t]]} />} />
+      <Route path="catalog" element={<ListView what="price-requests" title="Price change requests" cols={[['listing_name', 'Listing'], ['old_cents', 'Old', money], ['new_cents', 'New', money], ['reason', 'Reason'], ['status', 'Status']]} actions={decideBtn((r) => `/admin/price-requests/${r.id}/decide`)} />} />
+      <Route path="reviews" element={<ListView what="reviews" title="Reviews" cols={[['target_name', 'About'], ['rating', 'Rating'], ['text', 'Text'], ['reviewer_name', 'Shown as'], ['removed', 'Removed']]}
+        actions={(r, act) => !r.removed && <button className="btn small ghost" onClick={() => { const text = window.prompt('Reason for removal'); text && act(() => api(`/admin/reviews/${r.id}/remove`, { method: 'POST', body: { text } }), 'Removed and logged.'); }}>Remove</button>} />} />
+      <Route path="feedback" element={<ListView what="feedback" title="App feedback" cols={[['at', 'Time', t], ['role', 'From'], ['text', 'Text']]} />} />
+      <Route path="popia" element={<ListView what="popia" title="POPIA requests" cols={[['at', 'Time', t], ['user_name', 'Person'], ['kind', 'Kind'], ['detail', 'Detail'], ['status', 'Status']]} actions={decideBtn((r) => `/admin/popia/${r.id}/resolve`)} />} />
+      <Route path="outbox" element={<ListView what="outbox" title="Email and WhatsApp log" cols={[['at', 'Time', t], ['channel', 'Channel'], ['to', 'To'], ['subject', 'Subject'], ['status', 'Status']]} />} />
+      <Route path="audit" element={<ListView what="audit" title="Audit log" cols={[['at', 'Time', t], ['actor', 'Who'], ['action', 'Action'], ['detail', 'Detail']]} />} />
+      <Route path="media" element={<Media />} />
+      <Route path="admins" element={<Admins />} />
+    </Routes></div></div>;
+}
