@@ -1,0 +1,852 @@
+// Bak2Roots – Prisma Schema
+// All monetary values stored as INTEGER CENTS. No floats for money.
+// Every table gets RLS enabled in Supabase (see supabase/rls.sql).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ─── Enums ────────────────────────────────────────────────────────────────────
+
+enum Role {
+  TOURIST
+  GUIDE
+  SECURITY
+  OPERATOR
+  ADMIN
+}
+
+enum AccountStatus {
+  PENDING      // awaiting document verification
+  ACTIVE
+  PAUSED       // document expired or admin action
+  SUSPENDED
+  DELETED
+}
+
+enum AdminLevel {
+  STANDARD
+  MASTER
+}
+
+enum DocType {
+  ID_DOCUMENT
+  DRIVERS_LICENSE
+  PRDP              // Professional Driving Permit
+  PSIRA_CERTIFICATE
+  FIRST_AID_CERT
+  BUSINESS_REG
+  LIQUOR_LICENSE
+  HEALTH_CERT
+  OTHER
+}
+
+enum DocStatus {
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  EXPIRED
+}
+
+enum ListingCategory {
+  ACCOMMODATION
+  ADVENTURE
+  CULTURAL
+  DINING
+  ENTERTAINMENT
+  NIGHTLIFE
+  TRANSPORT
+}
+
+enum ListingStatus {
+  DRAFT
+  ACTIVE
+  PAUSED
+  ARCHIVED
+}
+
+enum PriceChangeStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum BookingStatus {
+  PENDING_PAYMENT  // created, awaiting Paystack webhook
+  CONFIRMED        // payment received
+  IN_PROGRESS      // tour start date reached
+  COMPLETED        // tour end date passed
+  CANCELLED        // within 48h window only
+  DISPUTED
+}
+
+enum GigStatus {
+  OPEN
+  ACCEPTED
+  DROPPED
+  EXPIRED
+  COMPLETED
+  CANCELLED
+}
+
+enum LedgerEntryType {
+  COLLECTION          // tourist payment in
+  OPERATOR_FEE        // 9% deducted from operator share
+  GUIDE_FEE           // 9% deducted from guide share
+  SECURITY_FEE        // 9% deducted from security share
+  TOURIST_FEE         // 11% added on top (collected from tourist)
+  OPERATOR_PAYOUT     // transfer to operator
+  GUIDE_PAYOUT        // transfer to guide
+  SECURITY_PAYOUT     // transfer to security
+  CANCELLATION_REFUND
+  CANCELLATION_FEE    // platform keeps 20%
+  ADJUSTMENT
+}
+
+enum PayoutStatus {
+  PENDING
+  QUEUED
+  SENT
+  FAILED
+  REVERSED
+}
+
+enum SosStatus {
+  OPEN
+  ACKNOWLEDGED
+  RESOLVED
+}
+
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  EMAIL
+  WHATSAPP
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  FAILED
+  READ
+}
+
+enum ReviewTarget {
+  OPERATOR
+  GUIDE
+  SECURITY
+  TOURIST
+}
+
+enum WarningType {
+  DOCUMENT_EXPIRY_30
+  DOCUMENT_EXPIRY_7
+  DOCUMENT_EXPIRED
+  COMPLIANCE_BREACH
+  COMPLAINT
+}
+
+// ─── Core tables ──────────────────────────────────────────────────────────────
+
+model Community {
+  id        String   @id @default(cuid())
+  name      String   @unique // "Port Shepstone"
+  slug      String   @unique // "port-shepstone"
+  province  String
+  country   String   @default("ZA")
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  users             User[]
+  operators         OperatorProfile[]
+  bookings          Booking[]
+  packageTemplates  PackageTemplate[]
+
+  @@map("communities")
+}
+
+model User {
+  id              String        @id @default(cuid())
+  email           String        @unique
+  passwordHash    String
+  role            Role
+  adminLevel      AdminLevel?   // only set when role = ADMIN
+  status          AccountStatus @default(PENDING)
+  firstName       String
+  lastName        String
+  phone           String?
+  avatarUrl       String?
+  communityId     String
+  community       Community     @relation(fields: [communityId], references: [id])
+  mustChangePass  Boolean       @default(true)
+  emailVerified   Boolean       @default(false)
+  verifyToken     String?
+  verifyExpiry    DateTime?
+  resetToken      String?
+  resetExpiry     DateTime?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  lastLoginAt     DateTime?
+
+  termsAcceptances    TermsAcceptance[]
+  dataRequests        DataRequest[]
+  crewProfile         CrewProfile?
+  operatorProfile     OperatorProfile?
+  documents           Document[]
+  warnings            Warning[]
+  bookingsAsTourist   Booking[]             @relation("TouristBookings")
+  gigs                Gig[]
+  gigDrops            GigDrop[]
+  ledgerEntries       LedgerEntry[]
+  sosAlertsCreated    SosAlert[]            @relation("SosCreator")
+  sosAlertsAssigned   SosAlert[]            @relation("SosAssignee")
+  reviews             Review[]              @relation("ReviewAuthor")
+  reviewsReceived     Review[]              @relation("ReviewSubject")
+  appFeedback         AppFeedback[]
+  notifications       Notification[]
+  pushSubscriptions   PushSubscription[]
+  auditLogs           AuditLog[]
+  documentViews       DocumentViewLog[]
+
+  @@map("users")
+}
+
+model TermsVersion {
+  id          String   @id @default(cuid())
+  role        Role
+  version     String   // e.g. "1.0"
+  content     String   // full markdown text
+  publishedAt DateTime @default(now())
+  active      Boolean  @default(true)
+
+  acceptances TermsAcceptance[]
+
+  @@unique([role, version])
+  @@map("terms_versions")
+}
+
+model TermsAcceptance {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id])
+  termsVersionId String
+  termsVersion   TermsVersion @relation(fields: [termsVersionId], references: [id])
+  acceptedAt     DateTime     @default(now())
+  ipAddress      String?
+
+  @@unique([userId, termsVersionId])
+  @@map("terms_acceptances")
+}
+
+model DataRequest {
+  id          String   @id @default(cuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id])
+  type        String   // "EXPORT" | "DELETE"
+  requestedAt DateTime @default(now())
+  fulfilledAt DateTime?
+  notes       String?
+
+  @@map("data_requests")
+}
+
+// ─── Crew & Operator profiles ─────────────────────────────────────────────────
+
+model CrewProfile {
+  id              String   @id @default(cuid())
+  userId          String   @unique
+  user            User     @relation(fields: [userId], references: [id])
+  bio             String?
+  languages       String[] @default(["English"])
+  specialisations String[]
+  rating          Float    @default(0)
+  ratingCount     Int      @default(0)
+  paystackRecipientCode String? // never store bank details
+
+  gigs     Gig[]
+  payouts  LedgerEntry[]
+
+  @@map("crew_profiles")
+}
+
+model OperatorProfile {
+  id                   String        @id @default(cuid())
+  userId               String        @unique
+  user                 User          @relation(fields: [userId], references: [id])
+  communityId          String
+  community            Community     @relation(fields: [communityId], references: [id])
+  businessName         String
+  businessRegNumber    String?
+  description          String?
+  website              String?
+  logoUrl              String?
+  coverUrl             String?
+  rating               Float         @default(0)
+  ratingCount          Int           @default(0)
+  paystackRecipientCode String?
+
+  baselines    OperatorBaseline[]
+  listings     Listing[]
+  vehicles     Vehicle[]
+  drivers      Driver[]
+  payoutCaps   PayoutCap[]
+
+  @@map("operator_profiles")
+}
+
+model OperatorBaseline {
+  id          String          @id @default(cuid())
+  operatorId  String
+  operator    OperatorProfile @relation(fields: [operatorId], references: [id])
+  year        Int
+  month       Int             // 1-12
+  revenueZAR  Int             // cents
+  createdAt   DateTime        @default(now())
+
+  @@unique([operatorId, year, month])
+  @@map("operator_baselines")
+}
+
+model PayoutRecipient {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  recipientCode String   // Paystack transfer recipient code
+  bankName      String
+  accountName   String
+  // No account number or bank details stored
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@map("payout_recipients")
+}
+
+// ─── Documents ────────────────────────────────────────────────────────────────
+
+model Document {
+  id          String    @id @default(cuid())
+  userId      String
+  user        User      @relation(fields: [userId], references: [id])
+  type        DocType
+  status      DocStatus @default(PENDING_REVIEW)
+  fileKey     String    // R2 private bucket key
+  expiresAt   DateTime?
+  reviewedAt  DateTime?
+  reviewNotes String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  viewLogs DocumentViewLog[]
+
+  @@map("documents")
+}
+
+model DocumentViewLog {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id])
+  viewedBy   String
+  viewer     User     @relation(fields: [viewedBy], references: [id])
+  viewedAt   DateTime @default(now())
+  reason     String
+
+  @@map("document_view_logs")
+}
+
+model Warning {
+  id        String      @id @default(cuid())
+  userId    String
+  user      User        @relation(fields: [userId], references: [id])
+  type      WarningType
+  message   String
+  sentAt    DateTime    @default(now())
+  resolved  Boolean     @default(false)
+
+  @@map("warnings")
+}
+
+// ─── Listings ─────────────────────────────────────────────────────────────────
+
+model Listing {
+  id           String          @id @default(cuid())
+  operatorId   String
+  operator     OperatorProfile @relation(fields: [operatorId], references: [id])
+  category     ListingCategory
+  status       ListingStatus   @default(DRAFT)
+  name         String
+  slug         String          @unique
+  description  String
+  coverUrl     String?
+  imageUrls    String[]
+  address      String
+  latitude     Float?
+  longitude    Float?
+  // All prices in CENTS
+  pricePerNightCents  Int?    // accommodation
+  pricePerPersonCents Int?    // activities / dining
+  priceFlatCents      Int?    // flat-fee services
+  maxGuests    Int?
+  tags         String[]
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+
+  priceChangeRequests PriceChangeRequest[]
+  accommodationUnits  AccommodationUnit[]
+  availabilityBlocks  AvailabilityBlock[]
+  bookingItems        BookingItem[]
+  packageItems        PackageTemplateItem[]
+
+  @@map("listings")
+}
+
+model PriceChangeRequest {
+  id            String            @id @default(cuid())
+  listingId     String
+  listing       Listing           @relation(fields: [listingId], references: [id])
+  newPriceCents Int
+  priceField    String            // "pricePerNightCents" | "pricePerPersonCents" | "priceFlatCents"
+  status        PriceChangeStatus @default(PENDING)
+  requestedAt   DateTime          @default(now())
+  reviewedAt    DateTime?
+  reviewNotes   String?
+
+  @@map("price_change_requests")
+}
+
+model AccommodationUnit {
+  id          String   @id @default(cuid())
+  listingId   String
+  listing     Listing  @relation(fields: [listingId], references: [id])
+  unitName    String   // e.g. "Room 1", "Cottage A"
+  sleeps      Int
+  priceCents  Int      // per night, in cents
+
+  availabilityBlocks AvailabilityBlock[]
+
+  @@map("accommodation_units")
+}
+
+model AvailabilityBlock {
+  id          String             @id @default(cuid())
+  listingId   String
+  listing     Listing            @relation(fields: [listingId], references: [id])
+  unitId      String?
+  unit        AccommodationUnit? @relation(fields: [unitId], references: [id])
+  startDate   DateTime           @db.Date
+  endDate     DateTime           @db.Date
+  available   Boolean            @default(false) // false = blocked/booked
+  bookingId   String?
+
+  @@map("availability_blocks")
+}
+
+// ─── Transport ────────────────────────────────────────────────────────────────
+
+model Vehicle {
+  id           String          @id @default(cuid())
+  operatorId   String
+  operator     OperatorProfile @relation(fields: [operatorId], references: [id])
+  make         String
+  model        String
+  year         Int
+  plate        String          @unique
+  seats        Int
+  status       AccountStatus   @default(ACTIVE)
+  createdAt    DateTime        @default(now())
+
+  assignments TransportAssignment[]
+
+  @@map("vehicles")
+}
+
+model Driver {
+  id          String          @id @default(cuid())
+  operatorId  String
+  operator    OperatorProfile @relation(fields: [operatorId], references: [id])
+  firstName   String
+  lastName    String
+  phone       String
+  status      AccountStatus   @default(ACTIVE)
+  createdAt   DateTime        @default(now())
+
+  assignments TransportAssignment[]
+
+  @@map("drivers")
+}
+
+// ─── Packages ─────────────────────────────────────────────────────────────────
+
+model PackageTemplate {
+  id              String    @id @default(cuid())
+  communityId     String
+  community       Community @relation(fields: [communityId], references: [id])
+  name            String
+  slug            String    @unique
+  description     String
+  coverUrl        String?
+  videoUrl        String?
+  durationDays    Int
+  active          Boolean   @default(true)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  items    PackageTemplateItem[]
+  drafts   Draft[]
+  bookings Booking[]
+
+  @@map("package_templates")
+}
+
+model PackageTemplateItem {
+  id         String          @id @default(cuid())
+  templateId String
+  template   PackageTemplate @relation(fields: [templateId], references: [id])
+  listingId  String
+  listing    Listing         @relation(fields: [listingId], references: [id])
+  dayNumber  Int
+  required   Boolean         @default(false)
+  sortOrder  Int             @default(0)
+
+  @@map("package_template_items")
+}
+
+model Draft {
+  id         String          @id @default(cuid())
+  templateId String
+  template   PackageTemplate @relation(fields: [templateId], references: [id])
+  sessionId  String          // anonymous session or userId
+  data       Json            // planner state (Zustand snapshot)
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
+  expiresAt  DateTime
+
+  @@map("drafts")
+}
+
+model CrewFeeTier {
+  id              String @id @default(cuid())
+  durationDaysMin Int
+  durationDaysMax Int
+  baseFeeCents    Int    // flat fee in cents (net to crew)
+  // gross listed price = baseFeeCents / 0.91
+
+  @@map("crew_fee_tiers")
+}
+
+// ─── Bookings ─────────────────────────────────────────────────────────────────
+
+model Booking {
+  id                 String        @id @default(cuid())
+  reference          String        @unique // e.g. "B2R-20261123-001"
+  touristId          String
+  tourist            User          @relation("TouristBookings", fields: [touristId], references: [id])
+  communityId        String
+  community          Community     @relation(fields: [communityId], references: [id])
+  templateId         String?
+  template           PackageTemplate? @relation(fields: [templateId], references: [id])
+  status             BookingStatus @default(PENDING_PAYMENT)
+  startDate          DateTime      @db.Date
+  endDate            DateTime      @db.Date
+  arrivalDetails     String?       // free text – no flight number stored
+  pickupAddress      String?
+
+  // Money — all cents
+  baseSubtotalCents  Int           // sum of all booking items listed prices
+  touristFeeCents    Int           // 11% of baseSubtotal
+  totalChargeCents   Int           // baseSubtotal + touristFee
+  platformFeeCents   Int           // 9% of operator/crew shares (retained)
+  paystackRef        String?
+  paystackFeesCents  Int           @default(0)
+
+  cancelledAt        DateTime?
+  cancelReason       String?
+  disputeNotes       String?
+
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+
+  guests             BookingGuest[]
+  items              BookingItem[]
+  transportAssignment TransportAssignment?
+  gigs               Gig[]
+  ledgerEntries      LedgerEntry[]
+  sosAlerts          SosAlert[]
+  reviews            Review[]
+  notifications      Notification[]
+  paystackEvents     PaystackEvent[]
+
+  @@map("bookings")
+}
+
+model BookingGuest {
+  id        String  @id @default(cuid())
+  bookingId String
+  booking   Booking @relation(fields: [bookingId], references: [id])
+  firstName String
+  lastName  String
+  // No ID number stored per dev plan
+
+  @@map("booking_guests")
+}
+
+model BookingItem {
+  id              String   @id @default(cuid())
+  bookingId       String
+  booking         Booking  @relation(fields: [bookingId], references: [id])
+  listingId       String
+  listing         Listing  @relation(fields: [listingId], references: [id])
+  dayNumber       Int
+  quantity        Int      @default(1)
+  unitPriceCents  Int      // snapshot at time of booking
+  totalCents      Int      // quantity × unitPrice
+  operatorShareCents Int   // totalCents × 0.91
+
+  @@map("booking_items")
+}
+
+model TransportAssignment {
+  id        String   @id @default(cuid())
+  bookingId String   @unique
+  booking   Booking  @relation(fields: [bookingId], references: [id])
+  vehicleId String
+  vehicle   Vehicle  @relation(fields: [vehicleId], references: [id])
+  driverId  String
+  driver    Driver   @relation(fields: [driverId], references: [id])
+  pickupAt  DateTime?
+  notes     String?
+
+  @@map("transport_assignments")
+}
+
+// ─── Gig marketplace ──────────────────────────────────────────────────────────
+
+model Gig {
+  id            String     @id @default(cuid())
+  bookingId     String
+  booking       Booking    @relation(fields: [bookingId], references: [id])
+  role          Role       // GUIDE or SECURITY
+  status        GigStatus  @default(OPEN)
+  feeCents      Int        // gross listed price (net / 0.91)
+  netFeeCents   Int        // what crew actually receives
+  expiresAt     DateTime
+  assigneeId    String?
+  assignee      User?      @relation(fields: [assigneeId], references: [id])
+  crewProfileId String?
+  crewProfile   CrewProfile? @relation(fields: [crewProfileId], references: [id])
+  acceptedAt    DateTime?
+  completedAt   DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  drops GigDrop[]
+
+  // Partial unique index enforced in migration SQL:
+  // CREATE UNIQUE INDEX gig_one_active_per_assignee
+  //   ON gigs (assignee_id) WHERE status = 'ACCEPTED';
+  @@map("gigs")
+}
+
+model GigDrop {
+  id        String   @id @default(cuid())
+  gigId     String
+  gig       Gig      @relation(fields: [gigId], references: [id])
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  droppedAt DateTime @default(now())
+  reason    String?
+
+  @@map("gig_drops")
+}
+
+// ─── Ledger & Payouts ─────────────────────────────────────────────────────────
+
+model LedgerEntry {
+  id              String          @id @default(cuid())
+  bookingId       String
+  booking         Booking         @relation(fields: [bookingId], references: [id])
+  type            LedgerEntryType
+  amountCents     Int             // positive = money in, negative = money out
+  userId          String?         // who receives/pays (nullable for platform entries)
+  user            User?           @relation(fields: [userId], references: [id])
+  crewProfileId   String?
+  crewProfile     CrewProfile?    @relation(fields: [crewProfileId], references: [id])
+  payoutStatus    PayoutStatus    @default(PENDING)
+  paystackTransferId String?
+  scheduledFor    DateTime?       // when to trigger the transfer
+  processedAt     DateTime?
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@map("ledger_entries")
+}
+
+model PaystackEvent {
+  id          String   @id @default(cuid())
+  bookingId   String?
+  booking     Booking? @relation(fields: [bookingId], references: [id])
+  event       String   // e.g. "charge.success"
+  reference   String
+  payload     Json
+  receivedAt  DateTime @default(now())
+  processed   Boolean  @default(false)
+
+  @@map("paystack_events")
+}
+
+model Refund {
+  id              String   @id @default(cuid())
+  bookingId       String
+  amountCents     Int
+  paystackRefundId String?
+  reason          String
+  createdAt       DateTime @default(now())
+
+  @@map("refunds")
+}
+
+model PayoutCap {
+  id          String          @id @default(cuid())
+  operatorId  String
+  operator    OperatorProfile @relation(fields: [operatorId], references: [id])
+  year        Int
+  month       Int
+  capCents    Int
+  createdAt   DateTime        @default(now())
+
+  @@unique([operatorId, year, month])
+  @@map("payout_caps")
+}
+
+// ─── Safety ───────────────────────────────────────────────────────────────────
+
+model SosAlert {
+  id          String    @id @default(cuid())
+  bookingId   String
+  booking     Booking   @relation(fields: [bookingId], references: [id])
+  creatorId   String
+  creator     User      @relation("SosCreator", fields: [creatorId], references: [id])
+  assigneeId  String?
+  assignee    User?     @relation("SosAssignee", fields: [assigneeId], references: [id])
+  status      SosStatus @default(OPEN)
+  message     String?
+  // GPS purged after 30 days by cron
+  latLng      String?   // "lat,lng" – deleted by cron after 30 days
+  createdAt   DateTime  @default(now())
+  resolvedAt  DateTime?
+
+  notes SosIncidentNote[]
+
+  @@map("sos_alerts")
+}
+
+model SosIncidentNote {
+  id         String   @id @default(cuid())
+  alertId    String
+  alert      SosAlert @relation(fields: [alertId], references: [id])
+  authorId   String
+  content    String
+  createdAt  DateTime @default(now())
+
+  @@map("sos_incident_notes")
+}
+
+// ─── Reviews & Feedback ───────────────────────────────────────────────────────
+
+model Review {
+  id         String       @id @default(cuid())
+  bookingId  String
+  booking    Booking      @relation(fields: [bookingId], references: [id])
+  authorId   String
+  author     User         @relation("ReviewAuthor", fields: [authorId], references: [id])
+  subjectId  String
+  subject    User         @relation("ReviewSubject", fields: [subjectId], references: [id])
+  target     ReviewTarget
+  rating     Int          // 1-5
+  body       String
+  public     Boolean      @default(true)
+  createdAt  DateTime     @default(now())
+
+  @@map("reviews")
+}
+
+model AppFeedback {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  rating    Int      // 1-5
+  body      String
+  screen    String?
+  createdAt DateTime @default(now())
+  // admin-only – never shown publicly
+
+  @@map("app_feedback")
+}
+
+// ─── Notifications ────────────────────────────────────────────────────────────
+
+model Notification {
+  id        String              @id @default(cuid())
+  userId    String
+  user      User                @relation(fields: [userId], references: [id])
+  bookingId String?
+  booking   Booking?            @relation(fields: [bookingId], references: [id])
+  channel   NotificationChannel
+  status    NotificationStatus  @default(PENDING)
+  title     String
+  body      String
+  actionUrl String?
+  sentAt    DateTime?
+  readAt    DateTime?
+  createdAt DateTime            @default(now())
+
+  @@map("notifications")
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  endpoint  String   @unique
+  keys      Json     // { p256dh, auth }
+  createdAt DateTime @default(now())
+
+  @@map("push_subscriptions")
+}
+
+model OutboundMessage {
+  id        String   @id @default(cuid())
+  channel   String   // "email" | "whatsapp"
+  recipient String
+  subject   String?
+  body      String
+  status    String   @default("PENDING")
+  sentAt    DateTime?
+  error     String?
+  createdAt DateTime @default(now())
+
+  @@map("outbound_messages")
+}
+
+// ─── Audit ────────────────────────────────────────────────────────────────────
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  actorId    String?
+  actor      User?    @relation(fields: [actorId], references: [id])
+  action     String   // e.g. "booking.created", "document.approved"
+  entity     String
+  entityId   String
+  diff       Json?    // before/after snapshot
+  ipAddress  String?
+  userAgent  String?
+  createdAt  DateTime @default(now())
+  // Application role has NO UPDATE or DELETE on this table (enforced by RLS)
+
+  @@map("audit_logs")
+}
