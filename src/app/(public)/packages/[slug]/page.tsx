@@ -2,9 +2,6 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/prisma";
 import { formatCents, crewNetToGross, calculateQuote } from "@/lib/money";
-import TourRouteMap from "@/components/maps/TourRouteMap";
-import { geocodeAddress } from "@/lib/geocode";
-import { MapPin, Clock, Shield, Users, ArrowRight, CheckCircle } from "lucide-react";
 import type { Metadata } from "next";
 
 type Props = { params: { slug: string } };
@@ -41,30 +38,25 @@ export default async function PackageDetailPage({ params }: Props) {
   const pkg = await getPackage(params.slug);
   if (!pkg) notFound();
 
-  const stops = pkg.items.map((item) => ({
-  label: item.listing.name,
-  address: item.listing.address ?? '',
-  day: item.dayNumber,
-}));
   // 1 guide pair + 1 security pair (2 people total for base price)
-  const crewTier  = await getCrewTier(pkg.durationDays);
   const crewTier = await getCrewTier(pkg.durationDays);
   const crewGross = crewTier ? crewNetToGross(crewTier.baseFeeCents) * 2 : 0;
 
   const quote = calculateQuote({
     items: pkg.items.map((i) => ({
-      listingId:      i.listingId,
-      unitPriceCents: i.listing.pricePerNightCents
-                   ?? i.listing.pricePerPersonCents
-                   ?? i.listing.priceFlatCents
-                   ?? 0,
+      listingId: i.listingId,
+      unitPriceCents:
+        i.listing.pricePerNightCents ??
+        i.listing.pricePerPersonCents ??
+        i.listing.priceFlatCents ??
+        0,
       quantity: 1,
     })),
     crewGrossFeeCents: crewGross,
   });
 
   // Group items by day
-  const byDay = pkg.items.reduce<Record<number, typeof pkg.items>>((acc, item) => {
+  const byDay = pkg.items.reduce<Record<number, typeof pkg.items>>( (acc, item) => {
     if (!acc[item.dayNumber]) acc[item.dayNumber] = [];
     acc[item.dayNumber].push(item);
     return acc;
@@ -77,7 +69,7 @@ export default async function PackageDetailPage({ params }: Props) {
         <div className="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
           <Link href="/catalog" className="font-display text-xl font-bold text-brand-600">← Packages</Link>
           <div className="flex items-center gap-3">
-            <Link href="/login"    className="btn-secondary text-sm py-2 px-4">Sign in</Link>
+            <Link href="/login" className="btn-secondary text-sm py-2 px-4">Sign in</Link>
             <Link href="/register" className="btn-primary  text-sm py-2 px-4">Get started</Link>
           </div>
         </div>
@@ -123,8 +115,8 @@ export default async function PackageDetailPage({ params }: Props) {
                   <div className="space-y-4">
                     {items.map((item) => {
                       const price = item.listing.pricePerNightCents
-                                 ?? item.listing.pricePerPersonCents
-                                 ?? item.listing.priceFlatCents ?? 0;
+                        ?? item.listing.pricePerPersonCents
+                        ?? item.listing.priceFlatCents ?? 0;
                       return (
                         <div key={item.id} className="flex justify-between items-start gap-4">
                           <div>
@@ -160,15 +152,6 @@ export default async function PackageDetailPage({ params }: Props) {
         </div>
 
         {/* Right: pricing & book CTA */}
-{/* Tour route map */}
-<div className="mt-6">
-  <TourRouteMap stops={stops.map((item) => ({
-    label: item.listing.name,
-    address: item.listing.address ?? '',
-    day: item.dayNumber,
-  }))} />
-</div>
-{/* End map */}
         <div className="lg:col-span-1">
           <div className="card p-6 sticky top-24">
             <p className="text-xs text-gray-400 mb-1">Total price (1 person)</p>
