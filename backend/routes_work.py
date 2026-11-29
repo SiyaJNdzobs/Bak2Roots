@@ -54,6 +54,9 @@ async def accept_gig(gid: str, u=Depends(CREW)):
                                             {"$set": {"status": "ACCEPTED", "holder_id": u["id"], "accepted_at": iso()}})
     if not won:
         raise HTTPException(409, "This gig was just taken.")
+    if await db.gigs.count_documents({"holder_id": u["id"], "status": "ACCEPTED"}) > 1:
+        await db.gigs.update_one({"id": gid, "holder_id": u["id"]}, {"$set": {"status": "OPEN", "holder_id": None}})
+        raise HTTPException(409, "You already hold an active gig.")
     await db.ledger.update_one({"gig_id": gid}, {"$set": {"party_id": u["id"]}})
     b = await db.bookings.find_one({"ref": g["booking_ref"]}, {"_id": 0})
     await db.bookings.update_one({"ref": b["ref"]}, {"$push": {"timeline": {"at": iso(), "text": f"Your {g['kind'].lower()} {u['first_name']} is confirmed."}}})

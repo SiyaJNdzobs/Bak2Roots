@@ -128,7 +128,7 @@ async def register(body: RegisterIn, request: Request, response: Response):
     if await db.users.find_one({"email": body.email.lower()}):
         raise HTTPException(409, "An account with this email already exists.")
     t = await db.terms.find_one({"role": body.role}, P, sort=[("version", -1)])
-    if t["version"] != body.terms_version:
+    if not t or t["version"] != body.terms_version:
         raise HTTPException(409, "The terms have changed. Please read them again.")
     uid = new_id()
     doc = {"id": uid, "email": body.email.lower(), "password_hash": hash_pw(body.password), "role": body.role,

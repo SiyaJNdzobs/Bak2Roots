@@ -134,9 +134,10 @@ async def send_email(to, subject, body):
     status = "SIMULATED"
     if key:
         try:
-            r = httpx.post("https://api.resend.com/emails", timeout=10,
-                           headers={"Authorization": f"Bearer {key}"},
-                           json={"from": os.environ["EMAIL_FROM"], "to": [to], "subject": subject, "text": body})
+            async with httpx.AsyncClient(timeout=10) as c:
+                r = await c.post("https://api.resend.com/emails",
+                                 headers={"Authorization": f"Bearer {key}"},
+                                 json={"from": os.environ["EMAIL_FROM"], "to": [to], "subject": subject, "text": body})
             status = "SENT" if r.status_code < 300 else f"FAILED {r.status_code}"
         except httpx.HTTPError:
             status = "FAILED"
@@ -149,10 +150,11 @@ async def send_whatsapp(phone, body):
     status = "SIMULATED"
     if pid and tok and phone:
         try:
-            r = httpx.post(f"https://graph.facebook.com/v20.0/{pid}/messages", timeout=10,
-                           headers={"Authorization": f"Bearer {tok}"},
-                           json={"messaging_product": "whatsapp", "to": phone.replace(" ", "").lstrip("+"),
-                                 "type": "text", "text": {"body": body}})
+            async with httpx.AsyncClient(timeout=10) as c:
+                r = await c.post(f"https://graph.facebook.com/v20.0/{pid}/messages",
+                                 headers={"Authorization": f"Bearer {tok}"},
+                                 json={"messaging_product": "whatsapp", "to": phone.replace(" ", "").lstrip("+"),
+                                       "type": "text", "text": {"body": body}})
             status = "SENT" if r.status_code < 300 else f"FAILED {r.status_code}"
         except httpx.HTTPError:
             status = "FAILED"
@@ -177,5 +179,6 @@ async def notify_admins(title, body, link="/admin"):
 
 
 def ip_hash(request):
-    ip = request.client.host if request.client else ""
+    fwd = request.headers.get("x-forwarded-for", "")
+    ip = fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "")
     return hashlib.sha256((ip + JWT_SECRET[:8]).encode()).hexdigest()[:16]

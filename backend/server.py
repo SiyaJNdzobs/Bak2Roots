@@ -41,6 +41,7 @@ async def startup():
     await db.gigs.create_index("id", unique=True)
     await db.ledger.create_index("id", unique=True)
     await seed()
+    await db.gen_tasks.update_many({"status": "RUNNING"}, {"$set": {"status": "FAILED", "error": "Interrupted by a server restart. Please try again."}})
 
 
 @app.on_event("shutdown")
