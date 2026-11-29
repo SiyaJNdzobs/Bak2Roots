@@ -21,7 +21,8 @@ export function CrewHome() {
     <div className="tabs">{[['gig', 'My gig'], ['board', 'Gig board'], ['earnings', 'Earnings'], ['reviews', 'Reviews and warnings']].map(([k, l]) => <Link key={k} to={`/crew?t=${k}`} className={`btn small ${t === k ? '' : 'ghost'}`} style={{ border: 0 }} data-testid={`crew-tab-${k}`}>{l}</Link>)}</div>
     {msg && <div className="okmsg" data-testid="crew-msg">{msg}</div>}
     {drops?.map((d) => <div className="card tint" key={d.id}>A colleague asked you to take over a gig. <button className="btn small" onClick={() => act(() => api(`/crew/drops/${d.id}/confirm`, { method: 'POST' }), 'Gig moved to you.')} data-testid="confirm-drop-btn">Confirm</button></div>)}
-    {t === 'gig' && (gig ? <div className="split" data-testid="my-gig"><div>
+    {t === 'gig' && gig === null && !board && <p className="muted">Loading</p>}
+    {t === 'gig' && (board || gig) && (gig ? <div className="split" data-testid="my-gig"><div>
       <h2 className="mono">{gig.booking.ref}</h2><p>{gig.booking.start_date} to {gig.booking.end_date}, {gig.booking.guests} guests. Arrival by {gig.booking.arrival.mode.toLowerCase()} at {gig.booking.arrival.place} {gig.booking.arrival.time}.</p>
       {gig.sos.filter((s) => s.status !== 'RESOLVED').map((s) => <div className="err" key={s.id} data-testid="crew-sos-alert"><b>SOS from {s.tourist_name}</b> at {fmt(s.at)}. {s.lat != null && <a href={`https://maps.google.com/?q=${s.lat},${s.lng}`}>Open location</a>}
         <p><a className="btn small" href={`tel:${s.tourist_phone}`}>Call tourist</a> <a className="btn small" href="tel:10111">Police 10111</a> <a className="btn small" href="tel:10177">Ambulance 10177</a> {s.status === 'SENT' && <button className="btn small danger" onClick={() => act(() => api(`/sos/${s.id}/respond`, { method: 'POST' }), 'Tourist told you are responding.')} data-testid="sos-respond-btn">I am responding</button>}</p>

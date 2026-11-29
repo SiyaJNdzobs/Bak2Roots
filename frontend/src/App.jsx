@@ -1,5 +1,11 @@
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { Routes, Route, NavLink, Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { Routes, Route, NavLink as RNavLink, Link, Navigate, useNavigate, useLocation } from 'react-router-dom';
+
+function NavLink({ to, ...p }) {
+  const loc = useLocation();
+  const on = to.includes('?') ? loc.pathname + loc.search === to : loc.pathname === to && !loc.search.includes('t=');
+  return <RNavLink to={to} {...p} className={() => (on ? 'active' : '')} />;
+}
 import { api } from './api';
 import { Home, PackagePage, Catalog, Tour, Reviews, OperatorPage, GuidePage, Terms } from './pages/Public.jsx';
 import { Login, Signup, ChangePassword, Pending } from './pages/Auth.jsx';

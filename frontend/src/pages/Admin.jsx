@@ -50,7 +50,10 @@ function Users() {
         {(u.role !== 'ADMIN' || user.admin_level === 'MASTER') && u.id !== user.id && <button className="btn small ghost" onClick={() => reset(u.id)}>Reset password</button>}</td></tr>)}</tbody></table></>;
 }
 
-function ListView({ what, title, cols, actions }) {
+// key by `what` so switching admin lists remounts and never renders stale rows with the new columns
+function ListView(props) { return <ListViewInner key={props.what} {...props} />; }
+
+function ListViewInner({ what, title, cols, actions }) {
   const [rows, load] = useData(`/admin/list/${what}`, [what]); const [msg, act] = useAct(load);
   return <><h2>{title}</h2><p><a className="btn small ghost" href={fileUrl(`/admin/export/${what}.csv`)} data-testid={`export-${what}`}>Export CSV</a></p>{msg && <div className="okmsg">{msg}</div>}
     <table><thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}{actions && <th />}</tr></thead><tbody>{rows?.map((r) => <tr key={r.id || r.ref}>{cols.map(([k, , f]) => <td key={k}>{f ? f(r[k], r) : String(r[k] ?? '')}</td>)}{actions && <td>{actions(r, act)}</td>}</tr>)}</tbody></table>
