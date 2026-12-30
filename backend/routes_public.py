@@ -135,7 +135,7 @@ async def register(body: RegisterIn, request: Request, response: Response):
            "first_name": body.first_name.strip(), "last_name": body.last_name.strip(), "phone_enc": enc(body.phone),
            "gender": body.gender or "", "status": "ACTIVE" if body.role == "TOURIST" else "PENDING_VERIFICATION",
            "must_change_password": False, "failed_logins": 0, "locked_until": None, "session_version": 0,
-           "community": "Port Shepstone", "created_at": iso(), "languages": body.languages[:6], "bio": body.bio}
+           "community": "Port St. Johns", "created_at": iso(), "languages": body.languages[:6], "bio": body.bio}
     if body.role != "TOURIST":
         if not body.bank:
             raise HTTPException(400, "Bank details are needed so we can pay you.")
@@ -149,13 +149,13 @@ async def register(body: RegisterIn, request: Request, response: Response):
         doc["operator_id"] = op_id
         unit = {"TRANSPORT": "PER_DAY", "ACCOMMODATION": "PER_PERSON_NIGHT", "ENTERTAINMENT": "PER_GROUP_DAY"}.get(body.category, "PER_PERSON")
         await db.operators.insert_one({"id": op_id, "user_id": uid, "name": body.business_name, "category": body.category,
-                                       "community": "Port Shepstone", "address": body.address, "phone_enc": enc(body.phone),
+                                       "community": "Port St. Johns", "address": body.address, "phone_enc": enc(body.phone),
                                        "contact": f"{body.first_name} {body.last_name}", "status": "PENDING_VERIFICATION",
                                        "description": body.bio, "accessibility": "", "created_at": iso()})
         await db.listings.insert_one({"id": new_id(), "operator_id": op_id, "operator_name": body.business_name, "category": body.category,
                                       "name": body.business_name, "unit": unit, "price_cents": body.price_rands * 100,
                                       "seats_min": 1 if body.category == "TRANSPORT" else None, "seats_max": 4 if body.category == "TRANSPORT" else None,
-                                      "address": body.address, "community": "Port Shepstone", "status": "PENDING_VERIFICATION", "description": body.bio})
+                                      "address": body.address, "community": "Port St. Johns", "status": "PENDING_VERIFICATION", "description": body.bio})
     await db.users.insert_one(doc)
     await db.consents.insert_one({"id": new_id(), "user_id": uid, "role": body.role, "terms_version": t["version"],
                                   "popia": True, "ip_hash": ip_hash(request), "at": iso()})
@@ -194,7 +194,12 @@ async def catalog(category: str = ""):
     q = {"status": "ACTIVE"}
     if category:
         q["category"] = category.upper()
-    return await db.listings.find(q, {"_id": 0}).sort("price_cents", 1).to_list(200)
+    items = await db.listings.find(q, {"_id": 0}).sort("price_cents", 1).to_list(200)
+    ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": [i["operator_id"] for i in items]}}, {"_id": 0, "id": 1, "image": 1, "summary": 1, "about": 1})}
+    for i in items:
+        o = ops.get(i["operator_id"], {})
+        i.update(image=o.get("image"), summary=o.get("summary"), about=o.get("about"))
+    return items
 
 
 @r.get("/operators/{oid}")

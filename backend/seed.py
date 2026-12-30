@@ -3,7 +3,7 @@ import random
 from datetime import timedelta
 from core import db, new_id, iso, now, enc, hash_pw
 
-C = "Port Shepstone"
+C = "Port St. Johns"
 OPS = [
     ("Weskus Horizon Executive Chauffeurs", "TRANSPORT", "Hendrik van der Merwe", "022 713 4821", "14 Hoof Street, Langebaan, 7357", "weskushorizon", 185000, "PER_DAY", (1, 4)),
     ("Saldanha Bay Coastal Shuttles", "TRANSPORT", "Thabo Mokoena", "022 714 2905", "88 Saldanha Road, Saldanha Bay, 7395", "saldanhashuttles", 265000, "PER_DAY", (5, 10)),
@@ -72,7 +72,7 @@ async def seed():
     if await db.settings.find_one({"key": "seeded"}):
         return
     pw = {r: os.environ[f"SEED_PASSWORD_{r}"] for r in ["ADMIN", "OPERATOR", "GUIDE", "SECURITY", "TOURIST"]}
-    await db.communities.insert_one({"id": new_id(), "name": C, "province": "KwaZulu-Natal", "active": True})
+    await db.communities.insert_one({"id": new_id(), "name": C, "province": "Eastern Cape", "active": True})
     for r in ["TOURIST", "GUIDE", "SECURITY", "OPERATOR"]:
         await db.terms.insert_one({"id": new_id(), "role": r, "version": "1.0", "published_at": iso(), "body": TERMS[r]})
     for f, l, e, lvl, fn in ADMINS:

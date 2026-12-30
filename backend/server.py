@@ -7,11 +7,13 @@ from seed import seed
 import routes_public
 import routes_booking
 import routes_work
+import routes_extra
 
 app = FastAPI(title="Bak2Roots API", docs_url=None, redoc_url=None)
 app.include_router(routes_public.r)
 app.include_router(routes_booking.r)
 app.include_router(routes_work.r)
+app.include_router(routes_extra.r)
 app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ["CORS_ORIGINS"].split(","),
                    allow_methods=["*"], allow_headers=["*"])
 
@@ -41,6 +43,7 @@ async def startup():
     await db.gigs.create_index("id", unique=True)
     await db.ledger.create_index("id", unique=True)
     await seed()
+    await routes_extra.migrate()
     await db.gen_tasks.update_many({"status": "RUNNING"}, {"$set": {"status": "FAILED", "error": "Interrupted by a server restart. Please try again."}})
 
 
