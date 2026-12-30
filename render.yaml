@@ -1,0 +1,64 @@
+services:
+  - type: web
+    name: bak2roots-api
+    runtime: python
+    rootDir: backend
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: MONGO_URL
+        sync: false
+      - key: DB_NAME
+        value: bak2roots
+      - key: JWT_SECRET
+        generateValue: true
+      - key: PAYSTACK_SIM_SECRET
+        generateValue: true
+      - key: CRON_SECRET
+        generateValue: true
+      - key: FIELD_ENCRYPTION_KEY
+        sync: false
+      - key: CORS_ORIGINS
+        sync: false
+      # First-run seed passwords (required until DB has settings.key = "seeded")
+      - key: SEED_PASSWORD_ADMIN
+        sync: false
+      - key: SEED_PASSWORD_OPERATOR
+        sync: false
+      - key: SEED_PASSWORD_GUIDE
+        sync: false
+      - key: SEED_PASSWORD_SECURITY
+        sync: false
+      - key: SEED_PASSWORD_TOURIST
+        sync: false
+      # Cloudflare R2 (free tier file storage; omit to fall back to Emergent or ephemeral local disk)
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      # Payments (starts with sk_test_ or sk_live_ for real Paystack; otherwise SIMULATED)
+      - key: PAYSTACK_SECRET_KEY
+        sync: false
+      # Email (Resend)
+      - key: EMAIL_API_KEY
+        sync: false
+      - key: EMAIL_FROM
+        sync: false
+      # WhatsApp (Meta Cloud API)
+      - key: WHATSAPP_PHONE_NUMBER_ID
+        sync: false
+      - key: WHATSAPP_ACCESS_TOKEN
+        sync: false
+      # Optional AI keys (voice notes, TTS, translation, AI media generation)
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: FAL_KEY
+        sync: false

@@ -14,7 +14,8 @@ app.include_router(routes_public.r)
 app.include_router(routes_booking.r)
 app.include_router(routes_work.r)
 app.include_router(routes_extra.r)
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=os.environ["CORS_ORIGINS"].split(","),
+origins = [o.strip().rstrip("/") for o in os.environ["CORS_ORIGINS"].split(",") if o.strip()]
+app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=origins,
                    allow_methods=["*"], allow_headers=["*"])
 
 

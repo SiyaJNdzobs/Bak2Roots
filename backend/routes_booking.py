@@ -511,6 +511,8 @@ async def voice_transcribe(file: UploadFile = File(...), u=Depends(current_user)
         raise HTTPException(400, "Recording too long.")
     try:
         return {"text": await media.transcribe(data, "note.webm")}
+    except media.MediaError as e:
+        raise HTTPException(503, str(e))
     except Exception:
         raise HTTPException(502, "Could not understand the recording. Please try again or type it.")
 
@@ -530,6 +532,8 @@ async def voice_speak(body: SpeakIn, request: Request):
     else:
         try:
             data = await media.speak(body.text)
+        except media.MediaError as e:
+            raise HTTPException(503, str(e))
         except Exception:
             raise HTTPException(502, "Audio is not available right now.")
         path = await media.put_object(f"public/tts/{key}.mp3", data, "audio/mpeg")

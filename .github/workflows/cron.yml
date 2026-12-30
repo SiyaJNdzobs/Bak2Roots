@@ -1,0 +1,21 @@
+name: Scheduled Jobs (Bak2Roots)
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  run-jobs:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger backend scheduled jobs
+        run: |
+          if [ -z "${{ secrets.BACKEND_URL }}" ] || [ -z "${{ secrets.CRON_SECRET }}" ]; then
+            echo "Set BACKEND_URL and CRON_SECRET repository secrets to enable cron."
+            exit 0
+          fi
+          curl --fail-with-body --show-error --silent \
+            --max-time 90 --retry 2 --retry-delay 10 \
+            -X POST "${{ secrets.BACKEND_URL }}/api/cron/run" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"

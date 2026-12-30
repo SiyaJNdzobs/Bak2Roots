@@ -97,16 +97,11 @@ async def translate(body: TranslateIn, request: Request):
     cached = {d["key"]: d["out"] async for d in db.translations.find({"key": {"$in": keys}}, NO_ID)}
     todo = [(k, t) for k, t in zip(keys, texts) if k not in cached]
     if todo:
-        from emergentintegrations.llm.chat import LlmChat, UserMessage
-        chat = LlmChat(api_key=os.environ["EMERGENT_LLM_KEY"], session_id=f"tr-{keys[0][:10]}",
-                       system_message=f"You translate website text for a South African community tourism app into {LANGS[body.lang]}. "
-                                      "Keep names of people, places, businesses, prices like R1,850.00, booking references and numbers unchanged. "
-                                      "Reply with only a JSON array of strings, same length and order as the input.").with_model("openai", "gpt-5.4")
+        import media
         try:
-            raw = await chat.send_message(UserMessage(text=json.dumps([t for _, t in todo], ensure_ascii=False)))
-            out = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
-            if len(out) != len(todo):
-                raise ValueError
+            out = await media.translate_texts(LANGS[body.lang], [t for _, t in todo])
+        except media.MediaError as e:
+            raise HTTPException(503, str(e))
         except Exception:
             raise HTTPException(502, "Translation is not available right now.")
         for (k, _), o in zip(todo, out):
