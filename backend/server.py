@@ -1,5 +1,8 @@
 import os
-from fastapi import FastAPI, Request
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 
 from core import db, client
@@ -14,9 +17,11 @@ app.include_router(routes_public.r)
 app.include_router(routes_booking.r)
 app.include_router(routes_work.r)
 app.include_router(routes_extra.r)
-origins = [o.strip().rstrip("/") for o in os.environ["CORS_ORIGINS"].split(",") if o.strip()]
-app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=origins,
-                   allow_methods=["*"], allow_headers=["*"])
+
+origins = [o.strip().rstrip("/") for o in os.environ.get("CORS_ORIGINS", "").split(",") if o.strip()]
+if origins:
+    app.add_middleware(CORSMiddleware, allow_credentials=True, allow_origins=origins,
+                       allow_methods=["*"], allow_headers=["*"])
 
 
 @app.middleware("http")
@@ -51,3 +56,21 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown():
     client.close()
+
+
+# ---- Serve built React/Vite frontend (single-service deploy) ----
+_BASE = Path(__file__).resolve().parent.parent
+_CANDIDATES = [Path(os.environ["FRONTEND_DIST"])] if os.environ.get("FRONTEND_DIST") else []
+_CANDIDATES += [_BASE / "frontend_dist", _BASE / "frontend" / "dist"]
+STATIC_DIR = next((p.resolve() for p in _CANDIDATES if (p / "index.html").is_file()), None)
+
+if STATIC_DIR:
+    @app.get("/{full_path:path}", include_in_schema=False)
+    async def serve_spa(full_path: str):
+        if full_path == "api" or full_path.startswith("api/"):
+            raise HTTPException(404, "Not found")
+        candidate = (STATIC_DIR / full_path).resolve()
+        if full_path and (STATIC_DIR in candidate.parents) and candidate.is_file():
+            headers = {"Cache-Control": "no-cache"} if full_path in ("sw.js", "index.html") else {}
+            return FileResponse(candidate, headers=headers)
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})

@@ -1,0 +1,14 @@
+.git
+.github
+Bak2Roots
+memory
+test_reports
+**/node_modules
+**/__pycache__
+**/*.pyc
+**/.env
+**/.env.*
+!backend/.env.example
+backend/uploads
+frontend/dist
+*.md

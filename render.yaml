@@ -1,15 +1,11 @@
 services:
   - type: web
-    name: bak2roots-api
-    runtime: python
-    rootDir: backend
+    name: bak2roots
+    runtime: docker
+    dockerfilePath: ./Dockerfile
     plan: free
-    buildCommand: pip install -r requirements.txt
-    startCommand: uvicorn server:app --host 0.0.0.0 --port $PORT
     healthCheckPath: /api/health
     envVars:
-      - key: PYTHON_VERSION
-        value: 3.12.8
       - key: MONGO_URL
         sync: false
       - key: DB_NAME
@@ -21,8 +17,6 @@ services:
       - key: CRON_SECRET
         generateValue: true
       - key: FIELD_ENCRYPTION_KEY
-        sync: false
-      - key: CORS_ORIGINS
         sync: false
       # First-run seed passwords (each >= 10 chars, letters + numbers)
       - key: SEED_PASSWORD_ADMIN
@@ -42,3 +36,4 @@ services:
       # EMAIL_API_KEY, EMAIL_FROM
       # WHATSAPP_PHONE_NUMBER_ID, WHATSAPP_ACCESS_TOKEN
       # OPENAI_API_KEY, FAL_KEY
+      # CORS_ORIGINS (only needed if you ever host a separate frontend domain)
