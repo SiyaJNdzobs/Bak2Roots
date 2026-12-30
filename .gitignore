@@ -173,3 +173,4 @@ public/workbox-*.js
 memory/test_credentials.md
 backend/.vtask
 backend/uploads/
+.idea/
