@@ -130,6 +130,16 @@ async def seed():
     await db.settings.insert_one({"key": "seeded", "at": iso()})
 
 
+async def ensure_extra_seed():
+    """Idempotent extra seed accounts (runs safely on both fresh and already-seeded DBs)."""
+    email = "sbanibani@gmail.com"
+    if not await db.users.find_one({"email": email}):
+        sbani_pw = os.environ.get("SEED_PASSWORD_SBANI") or "Tourist123"
+        await db.users.insert_one(
+            user_doc("Sbani", "Bani", email, "TOURIST", sbani_pw, phone="+27824597814", gender="")
+        )
+
+
 DESC = {"TRANSPORT": "Dedicated vehicle and driver for your whole trip. Licensed, PDP verified driver.",
         "ACCOMMODATION": "Locally owned stay. Breakfast with the host family is included.",
         "ADVENTURE": "Guided activity with safety briefing and all equipment included.",

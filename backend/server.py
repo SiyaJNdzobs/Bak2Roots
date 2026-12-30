@@ -6,7 +6,7 @@ from fastapi.responses import FileResponse
 from starlette.middleware.cors import CORSMiddleware
 
 from core import db, client
-from seed import seed
+from seed import seed, ensure_extra_seed
 import routes_public
 import routes_booking
 import routes_work
@@ -45,10 +45,24 @@ async def health():
 async def startup():
     await db.users.create_index("email", unique=True)
     await db.users.create_index("id", unique=True)
+    await db.users.create_index([("role", 1), ("status", 1), ("community", 1)])
+    await db.communities.create_index("name", unique=True)
+    await db.operators.create_index([("status", 1), ("category", 1), ("community", 1)])
+    await db.listings.create_index([("status", 1), ("category", 1), ("community", 1)])
     await db.bookings.create_index("ref", unique=True)
+    await db.bookings.create_index([("tourist_id", 1), ("created_at", -1)])
+    await db.bookings.create_index([("status", 1), ("start_date", 1), ("end_date", 1)])
     await db.gigs.create_index("id", unique=True)
+    await db.gigs.create_index([("status", 1), ("kind", 1), ("community", 1)])
+    await db.gigs.create_index([("holder_id", 1), ("status", 1)])
     await db.ledger.create_index("id", unique=True)
+    await db.ledger.create_index([("status", 1), ("release_at", 1)])
+    await db.ledger.create_index([("party_id", 1), ("created_at", -1)])
+    await db.documents.create_index([("user_id", 1), ("status", 1), ("expires_at", 1)])
+    await db.notifications.create_index([("user_id", 1), ("read", 1), ("at", -1)])
+    await db.sos.create_index([("status", 1), ("at", -1)])
     await seed()
+    await ensure_extra_seed()
     await routes_extra.migrate()
     await db.gen_tasks.update_many({"status": "RUNNING"}, {"$set": {"status": "FAILED", "error": "Interrupted by a server restart. Please try again."}})
 
