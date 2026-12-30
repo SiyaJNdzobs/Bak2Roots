@@ -1,0 +1,40 @@
+{
+  "summary": "Frontend-only E2E on the preview URL (desktop 1920 and mobile 390). Tested: home (video playing, 2 package cards, start planning), package page (total, Listen returns audio/mpeg 200, customise loads /plan with 6 items), catalog (all 7 cat-tab-* load items, add-to-plan shows confirmation), login (no placeholders, wrong password shows login-error), tourist signup (error without checkboxes, success lands on /bookings), the full tourist booking (plan, checkout steps, one-word guest name rejected, Paystack SIMULATED pay, booking PAID, receipt PDF 200, cancel-box), profile POPIA export download and request, admin overview stats and all 15 admin-nav-* pages, Tour video page (replace-video-btn and gen-video-btn visible, generate NOT clicked), guide crew tabs and gig board, and the mobile bottom bar. I found and fixed 2 bugs: the admin list pages crashed when switching between them, and the Plan page overflowed sideways on mobile. Both fixes were checked again afterwards.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "Admin ListView (Admin.jsx)", "issue": "FIXED BY T1. Going from Gigs to SOS (and between any 2 ListView routes) crashed the whole app with 'Cannot read properties of undefined (reading map)' and left a blank page. React kept the same ListView instance, so the old rows were drawn with the new columns' formatters (incident_notes.map on gig rows). Fix: ListView wrapper remounts with key={what}.", "selector": "[data-testid=admin-nav-sos]", "priority": "HIGH"},
+      {"component": "Mobile layout (styles.css @media 860px)", "issue": "FIXED BY T1. /plan at 390px had scrollWidth 1143: the content was cut off and the page scrolled sideways. The 1fr grid track would not shrink below the min-content width of the .tabs row. Fix: grid-template-columns minmax(0,1fr) for .hero/.grid2/.split/.pkg/.side/.grid3/.steps. After the fix /plan, /catalog, /profile, /sos, /bookings and /crew are all 390 wide.", "selector": ".split", "priority": "HIGH"},
+      {"component": "Shell NavLink (App.jsx)", "issue": "For GUIDE/SECURITY, 'My gig' (/crew) and 'Gig board' (/crew?t=board) are both shown as active at the same time, in the top nav and the bottom bar. NavLink ignores the query string. The same happens for OPERATOR Bookings/Listings.", "selector": ".nav.desk a.active, .bottombar a.active", "priority": "LOW"},
+      {"component": "CrewHome My gig", "issue": "While /crew/my-gig is still loading, the page shows 'No active gig. Open the gig board' (data-testid=no-gig), then switches to the gig. useData returns null both while loading and when the API returns null. It needs a separate loading state.", "selector": "[data-testid=no-gig]", "priority": "MEDIUM"},
+      {"component": "Checkout", "issue": "If /checkout is opened with an empty plan (no start_date or items, e.g. on a new device), step 3 shows the raw Pydantic text 'start_date: Field required. date: Field required'. It should redirect to /plan or show a friendly message.", "selector": "[data-testid=checkout-error]", "priority": "LOW"}
+    ],
+    "integration_issues": [],
+    "design_issues": [
+      {"screen": "Plan summary aside (desktop)", "issues": ["The 'less'/'more' qty buttons wrap onto separate lines under each line item, which looks cramped; group them inline."]},
+      {"screen": "Plan/Catalog tabs", "issues": ["The 7 category tabs overflow and scroll sideways with no visual cue on desktop ('Cultural...' cut off at 1920)."]},
+      {"screen": "Crew tabs mobile", "issues": ["Tab labels wrap to 2 lines ('My / gig', 'Gig / board') at 390px."]}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Review the T1 fixes in Admin.jsx (ListView key) and styles.css (minmax(0,1fr) on mobile)",
+    "Fix NavLink active state for query-string tabs (/crew?t=board, /operator?t=listings)",
+    "Add a loading state to CrewHome my-gig so 'No active gig' does not flash",
+    "Guard /checkout when the plan has no start_date or items",
+    "hendrikv@demo.bak2roots.co.za: must_change_password is already false and neither Guide2026pass nor SEED_PASSWORD_GUIDE works. Someone changed its password to an unknown value. Reset it from admin and update /app/memory/test_credentials.md"
+  ],
+  "critical_code_review_comments": [
+    "Admin.jsx ListView: shared component across routes without a key carries over stale state (fixed). Check other reused components for the same pattern.",
+    "Ledger: for a trip on 2027-08-15 the operator payouts are SCHEDULED for 01 Dec 2026 (48h after payment, i.e. months before the trip). Confirm this is the intended business rule.",
+    "Checkout initialises guest names from user.first_name/last_name. If the plan's guest count changes in another tab, the names array goes stale (minor).",
+    "BookingDetail labels the aside 'Paid' for every status, including CANCELLED/EXPIRED."
+  ],
+  "updated_files": ["/app/frontend/src/pages/Admin.jsx", "/app/frontend/src/styles.css"],
+  "success_rate": {"backend": "not tested (frontend only)", "frontend": "92% (2 high bugs found and fixed; 3 minor open)"},
+  "test_credentials": "Used: tourist@demo / Tourist2026pass, siyajndzobs@gmail.com / MasterAdmin2026, leratom@demo / Guide2026pass. hendrikv@demo could not log in with either known password, so the forced change-password flow was NOT tested.",
+  "seed_data_creation": "Created a TEST_Thandi Tester tourist (test_t1_1795947366@example.com), not deletable because the app never deletes accounts. Created booking B2R-TG3G3R (demo tourist, 2027-08-15, simulated pay) and then cancelled it to clean up; its cancelled record and ledger rows remain. Left 1 POPIA ACCESS request 'TEST_ request from T1 testing' from the demo tourist.",
+  "retest_needed": false,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Frontend is Vite with process.env.REACT_APP_BACKEND_URL defined as '' (relative URLs). Each browser_automation call is a new context, so the b2r_plan in localStorage does not carry over. Build the plan and do checkout in the same script. Guide with an active gig is leratom (gig B2R-8K4S1K). Do not click gen-video-btn/gen-image-btn (paid fal.ai)."
+}
