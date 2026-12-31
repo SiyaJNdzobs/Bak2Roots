@@ -1,3 +1,4 @@
+import asyncio
 import hashlib
 import hmac
 import io
@@ -206,6 +207,16 @@ async def confirm_payment(ref, pref, amount, currency):
     return {"ok": True}
 
 
+async def _auto_release_after(delay_seconds=49):
+    """Automatically release due operator/crew payouts right after the cancellation window closes."""
+    await asyncio.sleep(delay_seconds)
+    try:
+        from routes_work import release_due_payouts
+        await release_due_payouts()
+    except Exception:
+        pass
+
+
 async def on_paid(b):
     from core import send_whatsapp
     from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_forward_phone
@@ -215,8 +226,20 @@ async def on_paid(b):
     for l in q["lines"]:
         op = await db.operators.find_one({"id": l["operator_id"]}, {"_id": 0})
         if op:
-            entries.append({"party": "OPERATOR", "party_id": op["user_id"], "label": l["operator_name"], "amount_cents": l["operator_payout_cents"],
-                            "release_at": iso(t + timedelta(seconds=48))})
+            gross_c = int(l["amount_cents"])
+            net_c = int(l["operator_payout_cents"])
+            entries.append({
+                "party": "OPERATOR",
+                "party_id": op["user_id"],
+                "operator_id": op["id"],
+                "listing_name": l["name"],
+                "category": l["category"],
+                "label": l["operator_name"],
+                "gross_cents": gross_c,
+                "fee_cents": gross_c - net_c,
+                "amount_cents": net_c,
+                "release_at": iso(t + timedelta(seconds=48)),
+            })
     for kind, shares in (("GUIDE", q["guide_shares"]), ("SECURITY", q["security_shares"])):
         for i, s in enumerate(shares):
             gid = new_id()
@@ -228,6 +251,8 @@ async def on_paid(b):
     for e in entries:
         await db.ledger.insert_one({"id": new_id(), "booking_ref": ref, "status": "RETAINED" if e["party"] == "BAK2ROOTS" else "SCHEDULED",
                                     "attempts": 0, "created_at": iso(), **e})
+    # Trigger automatic payout release just after the 48s cancellation window closes
+    asyncio.create_task(_auto_release_after(49))
     # Precompute privacy-safe route notice for the community informal operators group and send to forwarding number
     op_ids = [l["operator_id"] for l in q["lines"]]
     ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}

@@ -32,6 +32,13 @@ class Bank(BaseModel):
     account_name: str = Field(min_length=2, max_length=80)
 
 
+class MonthlyBaselineIn(BaseModel):
+    month: str = Field(min_length=4, max_length=20)
+    revenue_rands: float = Field(default=0, ge=0, le=100_000_000)
+    bookings: int = Field(default=0, ge=0, le=100_000)
+    foot_traffic: Optional[int] = Field(default=None, ge=0, le=1_000_000)
+
+
 class RegisterIn(BaseModel):
     role: str = Field(pattern="^(TOURIST|GUIDE|SECURITY|OPERATOR)$")
     first_name: str = Field(min_length=1, max_length=60)
@@ -47,6 +54,7 @@ class RegisterIn(BaseModel):
     community: str = Field(default="Port Shepstone", max_length=80)
     address: str = Field(default="", max_length=200)
     price_rands: int = 0
+    baseline_months: List[MonthlyBaselineIn] = []
     bank: Optional[Bank] = None
     accept_terms: bool
     terms_version: str
@@ -175,6 +183,28 @@ async def register(body: RegisterIn, request: Request, response: Response):
                                       "seats_min": 1 if body.category == "TRANSPORT" else None, "seats_max": 4 if body.category == "TRANSPORT" else None,
                                       "address": body.address.strip(), "lat": lat, "lng": lng, "directions_url": durl, "image": img,
                                       "community": chosen_community, "status": "PENDING_VERIFICATION", "description": body.bio})
+        if body.baseline_months:
+            rows = body.baseline_months[:6]
+            records = [{
+                "month": m.month.strip(),
+                "revenue_cents": round(float(m.revenue_rands) * 100),
+                "bookings": int(m.bookings),
+                "foot_traffic": int(m.foot_traffic) if m.foot_traffic is not None else None,
+            } for m in rows]
+            has_traffic = any(x["foot_traffic"] is not None for x in records)
+            await db.revenue.update_one(
+                {"operator_id": op_id},
+                {"$set": {
+                    "operator_id": op_id,
+                    "months": [x["revenue_cents"] for x in records],
+                    "monthly_records": records,
+                    "total_revenue_cents": sum(x["revenue_cents"] for x in records),
+                    "total_bookings": sum(x["bookings"] for x in records),
+                    "total_foot_traffic": sum(x["foot_traffic"] for x in records if x["foot_traffic"] is not None) if has_traffic else None,
+                    "captured_at": iso(),
+                }},
+                upsert=True,
+            )
     await db.users.insert_one(doc)
     await db.consents.insert_one({"id": new_id(), "user_id": uid, "role": body.role, "terms_version": t["version"],
                                   "popia": True, "ip_hash": ip_hash(request), "at": iso()})

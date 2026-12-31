@@ -28,7 +28,24 @@ export function OperatorHome() {
       {!h.bookings.length && <p className="muted">No bookings yet.</p>}</div>}
     {t === 'listings' && <div className="split"><div className="list">{h.listings.map((l) => <div className="row" key={l.id}><span><b>{l.name}</b> <span className="tag">{l.status}</span></span><span className="mono">{R(l.price_cents)} {unitName(l.unit)}</span></div>)}
       <h3 style={{ marginTop: 24 }}>Pending changes</h3>{h.price_requests.map((p) => <div className="row" key={p.id}><span>{R(p.old_cents)} to {R(p.new_cents)}</span><span className="tag">{p.status}</span></div>)}
-      <h3 style={{ marginTop: 24 }}>Revenue before Bak2Roots (last 6 months)</h3><p className="mono">{h.baseline.map((m) => R(m)).join('  ')}</p></div>
+      <h3 style={{ marginTop: 24 }}>Past 6 months baseline (before Bak2Roots)</h3>
+      {h.baseline_records?.length ? (
+        <div className="table-wrap" data-testid="op-baseline-table">
+          <table>
+            <thead><tr><th>Month</th><th>Revenue</th><th>Bookings</th><th>Foot traffic</th></tr></thead>
+            <tbody>
+              {h.baseline_records.map((m) => (
+                <tr key={m.month}><td>{m.month}</td><td className="mono">{R(m.revenue_cents || 0)}</td><td>{m.bookings ?? 0}</td><td>{m.foot_traffic ?? '—'}</td></tr>
+              ))}
+            </tbody>
+          </table>
+          <p className="mono muted" style={{ fontSize: '.84rem', marginTop: 8 }}>
+            Total — Revenue: <b>{R(h.baseline_totals?.revenue_cents || 0)}</b> | Bookings: <b>{h.baseline_totals?.bookings ?? '—'}</b>{h.baseline_totals?.foot_traffic != null ? ` | Foot traffic: ${h.baseline_totals.foot_traffic}` : ''}
+          </p>
+        </div>
+      ) : (
+        <p className="mono">{h.baseline.map((m) => R(m)).join('  ')}</p>
+      )}</div>
       <div className="summary"><h3>Request a price change</h3><Field label="New price in rand" type="number" value={pr.new_price_rands} onChange={(e) => setPr({ ...pr, new_price_rands: e.target.value })} testid="price-new" />
         <Field label="Reason" value={pr.reason} onChange={(e) => setPr({ ...pr, reason: e.target.value })} testid="price-reason" />
         <button className="btn" onClick={() => act(() => api('/operator/price-requests', { method: 'POST', body: { listing_id: h.listings[0].id, new_price_rands: +pr.new_price_rands, reason: pr.reason } }), 'Sent to admins for approval.')} data-testid="price-request-btn">Request a change</button></div></div>}
@@ -43,7 +60,7 @@ export function OperatorHome() {
     {t === 'availability' && <div style={{ maxWidth: 480 }}><Field label="Block a date" type="date" value={blk} onChange={(e) => setBlk(e.target.value)} testid="block-date-input" />
       <button className="btn small" onClick={() => act(() => api('/operator/blocked-dates', { method: 'POST', body: { date: blk } }), 'Date blocked.')} data-testid="block-date-btn">Block dates</button>
       <p className="mono">{blocked?.map((b) => b.date).join('  ')}</p></div>}
-    {t === 'earnings' && <Earnings />}
+    {t === 'earnings' && <Earnings showDownloads />}
     {t === 'reviews' && <MyReviews data={mine} />}
   </section></div>;
 }

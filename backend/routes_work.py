@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, EmailStr
 from typing import Optional
 
 from core import (db, new_id, iso, now, parse, dec, enc, hash_pw, check_pw_policy, role, audit, notify, notify_admins,
-                  public_user)
+                  public_user, EMERGENCY)
 
 r = APIRouter(prefix="/api")
 P = {"_id": 0}
@@ -168,9 +168,53 @@ async def confirm_drop(did: str, u=Depends(CREW)):
 
 @r.get("/earnings")
 async def earnings(u=Depends(role("GUIDE", "SECURITY", "OPERATOR"))):
+    await release_due_payouts()
     rows = await db.ledger.find({"party_id": u["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
-    return [{"booking_ref": e["booking_ref"], "amount_cents": e["amount_cents"], "status": e["status"], "release_at": e.get("release_at"),
-             "paid_at": e.get("paid_at"), "note": e.get("note", "")} for e in rows]
+    return [{
+        "booking_ref": e["booking_ref"],
+        "label": e.get("listing_name") or e.get("label", ""),
+        "gross_cents": e.get("gross_cents"),
+        "fee_cents": e.get("fee_cents"),
+        "amount_cents": e["amount_cents"],
+        "status": e["status"],
+        "release_at": e.get("release_at"),
+        "paid_at": e.get("paid_at"),
+        "note": e.get("note", ""),
+    } for e in rows]
+
+
+@r.get("/operator/earnings/report.csv")
+async def operator_earnings_csv(u=Depends(role("OPERATOR"))):
+    report = await _build_finance_report(operator_id=u.get("operator_id"))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Booking Ref", "Operator / Item", "Category", "Gross (ZAR)", "Platform Fee 9% (ZAR)", "Net Payout (ZAR)", "Status", "Release At", "Paid At", "Note"])
+    for e in report["ledger"]:
+        w.writerow([
+            e.get("booking_ref", ""),
+            e.get("listing_name") or e.get("label", ""),
+            e.get("category", ""),
+            f"{(e.get('gross_cents') or 0) / 100:.2f}",
+            f"{(e.get('fee_cents') or 0) / 100:.2f}",
+            f"{(e.get('amount_cents') or 0) / 100:.2f}",
+            e.get("status", ""),
+            e.get("release_at", "") or "",
+            e.get("paid_at", "") or "",
+            e.get("note", ""),
+        ])
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=my-operator-payouts.csv"})
+
+
+@r.get("/operator/earnings/report.pdf")
+async def operator_earnings_pdf(u=Depends(role("OPERATOR"))):
+    from pdf_docs import build_payout_report_pdf
+    op = await my_operator(u)
+    name = op["name"] if op else f"{u['first_name']} {u['last_name']}"
+    report = await _build_finance_report(operator_id=u.get("operator_id"))
+    pdf = build_payout_report_pdf(report, EMERGENCY, title="Operator Payout Statement", scope_label=name)
+    return StreamingResponse(pdf, media_type="application/pdf",
+                             headers={"Content-Disposition": "attachment; filename=Bak2Roots-Operator-Payout-Statement.pdf"})
 
 
 # ---------- operator ----------
@@ -190,9 +234,21 @@ async def operator_home(u=Depends(role("OPERATOR", allow_pending=True))):
         names = b["guest_names"] if op["category"] == "ACCOMMODATION" else [b["lead_name"]]
         out.append({"ref": b["ref"], "status": b["status"], "start_date": b["start_date"], "end_date": b["end_date"], "guests": b["guests"],
                     "lines": mine, "guest_names": names, "arrival": b["arrival"], "transport": b.get("transport"), "acknowledged": op["id"] in b.get("acks", [])})
+    await release_due_payouts()
     rev = await db.revenue.find_one({"operator_id": op["id"]}, {"_id": 0})
-    return {"operator": {k: v for k, v in op.items() if k != "phone_enc"}, "listings": lst, "bookings": out,
-            "baseline": rev["months"] if rev else [], "price_requests": await db.price_requests.find({"operator_id": op["id"]}, {"_id": 0}).to_list(20)}
+    return {
+        "operator": {k: v for k, v in op.items() if k != "phone_enc"},
+        "listings": lst,
+        "bookings": out,
+        "baseline": rev["months"] if rev else [],
+        "baseline_records": rev.get("monthly_records", []) if rev else [],
+        "baseline_totals": {
+            "revenue_cents": rev.get("total_revenue_cents", sum(rev.get("months", []))) if rev else 0,
+            "bookings": rev.get("total_bookings") if rev else None,
+            "foot_traffic": rev.get("total_foot_traffic") if rev else None,
+        },
+        "price_requests": await db.price_requests.find({"operator_id": op["id"]}, {"_id": 0}).to_list(20),
+    }
 
 
 @r.post("/operator/bookings/{ref}/ack")
@@ -404,8 +460,160 @@ async def admin_list(what: str, u=Depends(ADMIN)):
              "price-requests": ("price_requests", "at"), "reviews": ("reviews", "at"), "consents": ("consents", "at")}
     if what not in colls:
         raise HTTPException(404, "Unknown list")
+    if what == "ledger":
+        await release_due_payouts()
     c, s = colls[what]
     return await db[c].find({}, {"_id": 0}).sort(s, -1).to_list(500)
+
+
+async def _build_finance_report(operator_id=None):
+    await release_due_payouts()
+    ops_list = await db.operators.find({"id": operator_id} if operator_id else {}, {"_id": 0, "phone_enc": 0}).to_list(500)
+    ops_by_id = {o["id"]: o for o in ops_list}
+    ops_by_uid = {o["user_id"]: o for o in ops_list}
+    ops_by_name = {o["name"]: o for o in ops_list}
+    revs = {r_["operator_id"]: r_ async for r_ in db.revenue.find({}, {"_id": 0})}
+
+    ledger_q = {}
+    if operator_id and operator_id in ops_by_id:
+        ledger_q = {"$or": [{"operator_id": operator_id}, {"party_id": ops_by_id[operator_id]["user_id"]}]}
+    ledger = await db.ledger.find(ledger_q, {"_id": 0}).sort("created_at", -1).to_list(2000)
+
+    # Enrich older operator ledger entries with exact gross & fee amounts when missing
+    enriched = []
+    agg = {}
+    for o in ops_list:
+        rv = revs.get(o["id"]) or {}
+        agg[o["id"]] = {
+            "operator_id": o["id"],
+            "operator_name": o["name"],
+            "category": o.get("category", ""),
+            "booking_refs": set(),
+            "gross_cents": 0,
+            "fee_cents": 0,
+            "net_cents": 0,
+            "paid_cents": 0,
+            "scheduled_cents": 0,
+            "baseline_6m_revenue_cents": int(rv.get("total_revenue_cents") or sum(rv.get("months") or [])),
+            "baseline_6m_bookings": rv.get("total_bookings"),
+            "baseline_6m_traffic": rv.get("total_foot_traffic"),
+        }
+
+    bookings_seen = set()
+    op_gross = op_fees = op_net = op_paid = op_sched = crew_net = comm_total = 0
+
+    for e in ledger:
+        row = dict(e)
+        party = row.get("party")
+        if party == "OPERATOR":
+            op = ops_by_id.get(row.get("operator_id")) or ops_by_uid.get(row.get("party_id")) or ops_by_name.get(row.get("label"))
+            net_c = int(row.get("amount_cents") or 0)
+            gross_c = row.get("gross_cents")
+            if gross_c is None:
+                # Reconstruct exact 9% platform fee if legacy row didn't store gross_cents
+                gross_c = round(net_c / 0.91) if net_c and row.get("note", "").startswith("Cancelled") is False else net_c
+            gross_c = int(gross_c)
+            fee_c = int(row.get("fee_cents") if row.get("fee_cents") is not None else max(gross_c - net_c, 0))
+            row["gross_cents"] = gross_c
+            row["fee_cents"] = fee_c
+            row["category"] = row.get("category") or (op.get("category", "") if op else "")
+            if op and op["id"] in agg:
+                a = agg[op["id"]]
+                if row.get("status") != "CANCELLED":
+                    a["booking_refs"].add(row.get("booking_ref", ""))
+                    a["gross_cents"] += gross_c
+                    a["fee_cents"] += fee_c
+                    a["net_cents"] += net_c
+                    if row.get("status") == "PAID":
+                        a["paid_cents"] += net_c
+                    elif row.get("status") in ("SCHEDULED", "SENDING"):
+                        a["scheduled_cents"] += net_c
+            if row.get("status") != "CANCELLED":
+                bookings_seen.add(row.get("booking_ref", ""))
+                op_gross += gross_c
+                op_fees += fee_c
+                op_net += net_c
+                if row.get("status") == "PAID":
+                    op_paid += net_c
+                elif row.get("status") in ("SCHEDULED", "SENDING"):
+                    op_sched += net_c
+        elif party in ("GUIDE", "SECURITY") and row.get("status") != "CANCELLED":
+            crew_net += int(row.get("amount_cents") or 0)
+        elif party == "BAK2ROOTS":
+            comm_total += int(row.get("amount_cents") or 0)
+        enriched.append(row)
+
+    by_op = []
+    for a in agg.values():
+        brefs = a.pop("booking_refs")
+        a["bookings_count"] = len(brefs)
+        a["post_revenue_cents"] = a["net_cents"]
+        a["post_bookings"] = a["bookings_count"]
+        by_op.append(a)
+    by_op.sort(key=lambda x: (-x["net_cents"], x["operator_name"]))
+
+    return {
+        "generated_at": iso(),
+        "summary": {
+            "bookings_count": len(bookings_seen),
+            "operator_gross_cents": op_gross,
+            "operator_fees_cents": op_fees,
+            "operator_net_cents": op_net,
+            "operator_paid_cents": op_paid,
+            "operator_scheduled_cents": op_sched,
+            "crew_net_cents": crew_net,
+            "commission_cents": comm_total,
+        },
+        "by_operator": by_op,
+        "ledger": enriched,
+    }
+
+
+@r.get("/admin/finance/report")
+async def admin_finance_report(u=Depends(ADMIN)):
+    return await _build_finance_report()
+
+
+@r.get("/admin/finance/report.csv")
+async def admin_finance_report_csv(u=Depends(ADMIN)):
+    report = await _build_finance_report()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["=== SUMMARY BY OPERATOR (WITH 6-MONTH BASELINE) ==="])
+    w.writerow(["Operator", "Category", "Platform Bookings", "Gross Sales (ZAR)", "Platform Fee 9% (ZAR)", "Net Payout (ZAR)", "Paid Out (ZAR)", "Scheduled (ZAR)", "6-Month Baseline Revenue (ZAR)", "6-Month Baseline Bookings", "6-Month Baseline Foot Traffic"])
+    for row in report["by_operator"]:
+        w.writerow([
+            row["operator_name"], row["category"], row["bookings_count"],
+            f"{row['gross_cents'] / 100:.2f}", f"{row['fee_cents'] / 100:.2f}",
+            f"{row['net_cents'] / 100:.2f}", f"{row['paid_cents'] / 100:.2f}",
+            f"{row['scheduled_cents'] / 100:.2f}", f"{row['baseline_6m_revenue_cents'] / 100:.2f}",
+            row["baseline_6m_bookings"] if row["baseline_6m_bookings"] is not None else "",
+            row["baseline_6m_traffic"] if row["baseline_6m_traffic"] is not None else "",
+        ])
+    w.writerow([])
+    w.writerow(["=== TRANSACTION-LEVEL PAYOUT LEDGER ==="])
+    w.writerow(["Booking Ref", "Party Type", "Recipient / Operator", "Category", "Gross (ZAR)", "Fee 9% (ZAR)", "Net Amount (ZAR)", "Status", "Release At", "Paid At", "Note"])
+    for e in report["ledger"]:
+        w.writerow([
+            e.get("booking_ref", ""), e.get("party", ""), e.get("label", ""), e.get("category", ""),
+            f"{e['gross_cents'] / 100:.2f}" if e.get("gross_cents") is not None else "",
+            f"{e['fee_cents'] / 100:.2f}" if e.get("fee_cents") is not None else "",
+            f"{(e.get('amount_cents') or 0) / 100:.2f}",
+            e.get("status", ""), e.get("release_at", "") or "", e.get("paid_at", "") or "", e.get("note", ""),
+        ])
+    await audit(u, "FINANCE_REPORT_CSV", "")
+    return StreamingResponse(iter([buf.getvalue()]), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=Bak2Roots-Operator-Payout-Report.csv"})
+
+
+@r.get("/admin/finance/report.pdf")
+async def admin_finance_report_pdf(u=Depends(ADMIN)):
+    from pdf_docs import build_payout_report_pdf
+    report = await _build_finance_report()
+    pdf = build_payout_report_pdf(report, EMERGENCY, title="Operator Payout & Revenue Report", scope_label="All Operators")
+    await audit(u, "FINANCE_REPORT_PDF", "")
+    return StreamingResponse(pdf, media_type="application/pdf",
+                             headers={"Content-Disposition": "attachment; filename=Bak2Roots-Operator-Payout-Report.pdf"})
 
 
 @r.post("/admin/price-requests/{pid}/decide")
@@ -576,17 +784,10 @@ async def approve_transfer(e, expected_status="SENDING"):
                 and parse(fresh["release_at"]) <= now())
 
 
-async def run_jobs():
-    log = {"completed": 0, "paid": 0, "failed": 0, "expired_docs": 0, "warned_docs": 0, "gps_purged": 0, "holds_expired": 0, "sos_escalated": 0}
-    today = date.today().isoformat()
-    async for b in db.bookings.find({"status": "PAID", "end_date": {"$lt": today}}, {"_id": 0}):
-        await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"status": "COMPLETED", "completed_at": iso()}, "$push": {"timeline": {"at": iso(), "text": "Trip completed. Please leave a review."}}})
-        await db.gigs.update_many({"booking_ref": b["ref"], "status": "ACCEPTED"}, {"$set": {"status": "COMPLETED"}})
-        t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
-        await notify(t, "How was your trip?", "Leave a review within 30 days.", f"/bookings/{b['ref']}")
-        log["completed"] += 1
-    r_ = await db.bookings.update_many({"status": "PENDING_PAYMENT", "hold_until": {"$lt": iso(now() - timedelta(seconds=24))}}, {"$set": {"status": "EXPIRED"}})
-    log["holds_expired"] = r_.modified_count
+async def release_due_payouts():
+    """Atomically release every scheduled operator/crew payout whose release window has elapsed."""
+    paid_count = 0
+    failed_count = 0
     async for e in db.ledger.find({"status": "SCHEDULED", "release_at": {"$lte": iso()}}, {"_id": 0}):
         if e["party"] in ("GUIDE", "SECURITY"):
             g = await db.gigs.find_one({"id": e.get("gig_id")}, {"_id": 0})
@@ -600,13 +801,28 @@ async def run_jobs():
             payee = await db.users.find_one({"id": e["party_id"]}, {"_id": 0})
             if payee:
                 await notify(payee, "Payout sent", f"R{e['amount_cents'] / 100:,.2f} for booking {e['booking_ref']} has been processed.", "/operator?t=earnings" if payee["role"] == "OPERATOR" else "/crew?t=earnings")
-            log["paid"] += 1
+            paid_count += 1
         else:
             fails = e.get("attempts", 0) + 1
             await db.ledger.update_one({"id": e["id"]}, {"$set": {"attempts": fails, "status": "FAILED" if fails >= 3 else "SCHEDULED"}})
             if fails >= 3:
                 await notify_admins("Transfer failed 3 times", e["label"], "/admin/finance")
-            log["failed"] += 1
+            failed_count += 1
+    return paid_count, failed_count
+
+
+async def run_jobs():
+    log = {"completed": 0, "paid": 0, "failed": 0, "expired_docs": 0, "warned_docs": 0, "gps_purged": 0, "holds_expired": 0, "sos_escalated": 0}
+    today = date.today().isoformat()
+    async for b in db.bookings.find({"status": "PAID", "end_date": {"$lt": today}}, {"_id": 0}):
+        await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"status": "COMPLETED", "completed_at": iso()}, "$push": {"timeline": {"at": iso(), "text": "Trip completed. Please leave a review."}}})
+        await db.gigs.update_many({"booking_ref": b["ref"], "status": "ACCEPTED"}, {"$set": {"status": "COMPLETED"}})
+        t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
+        await notify(t, "How was your trip?", "Leave a review within 30 days.", f"/bookings/{b['ref']}")
+        log["completed"] += 1
+    r_ = await db.bookings.update_many({"status": "PENDING_PAYMENT", "hold_until": {"$lt": iso(now() - timedelta(seconds=24))}}, {"$set": {"status": "EXPIRED"}})
+    log["holds_expired"] = r_.modified_count
+    log["paid"], log["failed"] = await release_due_payouts()
     soon = iso(now() + timedelta(days=60))
     async for d in db.documents.find({"status": "APPROVED", "expires_at": {"$ne": None, "$lte": soon}}, {"_id": 0}):
         owner = await db.users.find_one({"id": d["user_id"]}, {"_id": 0})

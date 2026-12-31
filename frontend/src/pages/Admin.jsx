@@ -130,6 +130,94 @@ function Admins() {
     <p><button className="btn" onClick={() => act(() => api('/admin/admins', { method: 'POST', body: f }), 'Admin added. They must change the password at first login.')} data-testid="admin-add-btn">Add admin</button></p>{msg && <div className="okmsg">{msg}</div>}</div></>;
 }
 
+function FinanceReport() {
+  const [rep, load] = useData('/admin/finance/report');
+  if (!rep) return <p>Loading</p>;
+  const s = rep.summary || {};
+  const cards = [
+    ['Operator gross sales', R(s.operator_gross_cents || 0)],
+    ['Platform fee (9%)', R(s.operator_fees_cents || 0)],
+    ['Net operator payouts', R(s.operator_net_cents || 0)],
+    ['Paid out', R(s.operator_paid_cents || 0)],
+    ['Scheduled / pending', R(s.operator_scheduled_cents || 0)],
+    ['Bak2Roots commission', R(s.commission_cents || 0)],
+  ];
+  return <>
+    <h2>Finance, operator payouts &amp; reports</h2>
+    <p className="muted" style={{ marginTop: 0 }}>Bookings can be cancelled within 48 hours of payment; operator payouts release automatically once that window closes. Exact gross sales, 9% platform fee, and net payout are tracked per operator.</p>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 18 }}>
+      <a className="btn small" href={fileUrl('/admin/finance/report.pdf')} data-testid="download-finance-pdf">Download Payout Report (PDF)</a>
+      <a className="btn small ghost" href={fileUrl('/admin/finance/report.csv')} data-testid="download-finance-csv">Download Payout Report (CSV)</a>
+      <a className="btn small ghost" href={fileUrl('/admin/export/ledger.csv')} data-testid="export-ledger">Export Raw Ledger (CSV)</a>
+      <button type="button" className="btn small ghost" onClick={load} data-testid="refresh-finance-btn">Refresh &amp; release due payouts</button>
+    </div>
+    <div className="grid3" style={{ marginBottom: 22 }}>
+      {cards.map(([l, v]) => <div className="stat" key={l}><span className="muted">{l}</span><b>{v}</b></div>)}
+    </div>
+
+    <h3>Exact payout breakdown by operator &amp; 6-month baseline</h3>
+    <div className="table-wrap" style={{ marginBottom: 28 }}>
+      <table data-testid="operator-payout-table">
+        <thead>
+          <tr>
+            <th>Operator</th>
+            <th>Category</th>
+            <th>Bookings</th>
+            <th>Gross Sales</th>
+            <th>Fee (9%)</th>
+            <th>Net Payout</th>
+            <th>Paid Out</th>
+            <th>Scheduled</th>
+            <th>6M Base Revenue</th>
+            <th>6M Base Bookings</th>
+            <th>6M Foot Traffic</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rep.by_operator?.map((o) => (
+            <tr key={o.operator_id}>
+              <td><b>{o.operator_name}</b></td>
+              <td>{o.category}</td>
+              <td>{o.bookings_count}</td>
+              <td className="mono">{R(o.gross_cents)}</td>
+              <td className="mono">{R(o.fee_cents)}</td>
+              <td className="mono"><b>{R(o.net_cents)}</b></td>
+              <td className="mono">{R(o.paid_cents)}</td>
+              <td className="mono">{R(o.scheduled_cents)}</td>
+              <td className="mono">{R(o.baseline_6m_revenue_cents)}</td>
+              <td>{o.baseline_6m_bookings ?? '—'}</td>
+              <td>{o.baseline_6m_traffic ?? '—'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+
+    <h3>Transaction-level payout ledger</h3>
+    <div className="table-wrap">
+      <table>
+        <thead>
+          <tr><th>Booking</th><th>Party</th><th>Gross</th><th>Fee (9%)</th><th>Net Amount</th><th>Status</th><th>Release</th><th>Paid</th></tr>
+        </thead>
+        <tbody>
+          {rep.ledger?.map((e) => (
+            <tr key={e.id}>
+              <td className="mono">{e.booking_ref}</td>
+              <td>{e.label}{e.listing_name && e.listing_name !== e.label ? <div className="muted" style={{ fontSize: '.78rem' }}>{e.listing_name}</div> : null}</td>
+              <td className="mono">{e.gross_cents != null ? R(e.gross_cents) : '—'}</td>
+              <td className="mono">{e.fee_cents != null ? R(e.fee_cents) : '—'}</td>
+              <td className="mono"><b>{R(e.amount_cents)}</b></td>
+              <td><span className={`tag ${e.status === 'PAID' ? 'ok' : e.status === 'FAILED' ? 'bad' : ''}`}>{e.status}</span></td>
+              <td>{t(e.release_at)}</td>
+              <td>{t(e.paid_at)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  </>;
+}
+
 const t = (v) => fmt(v); const money = (v) => (v != null ? R(v) : '');
 const decideBtn = (url) => (r, act) => r.status === 'PENDING' || r.status === 'OPEN' ? <><button className="btn small" onClick={() => act(() => api(url(r), { method: 'POST', body: { approve: true, reason: 'Approved' } }), 'Done.')}>Approve</button> <button className="btn small ghost" onClick={() => act(() => api(url(r), { method: 'POST', body: { approve: false, reason: 'Declined' } }), 'Declined.')}>Decline</button></> : null;
 
@@ -142,7 +230,7 @@ export function Admin() {
       <Route path="bookings" element={<ListView what="bookings" title="Bookings" cols={[['ref', 'Ref'], ['lead_name', 'Lead booker'], ['start_date', 'Start'], ['guests', 'Guests'], ['status', 'Status'], ['quote', 'Total', (q) => R(q.total_cents)]]} />} />
       <Route path="gigs" element={<ListView what="gigs" title="Gigs" cols={[['booking_ref', 'Booking'], ['kind', 'Kind'], ['slot', 'Slot'], ['start_date', 'Start'], ['status', 'Status'], ['share_cents', 'Share', money]]} />} />
       <Route path="sos" element={<ListView what="sos" title="SOS & Distress alerts" cols={[['at', 'Time', t], ['kind', 'Type', (k) => k || 'SOS'], ['booking_ref', 'Booking'], ['tourist_name', 'Tourist'], ['channels', 'Channels'], ['status', 'Status'], ['responder', 'Responder'], ['note', 'Message'], ['incident_notes', 'Notes', (n) => (n || []).map((x) => x.text).join('; ')]]} />} />
-      <Route path="finance" element={<ListView what="ledger" title="Ledger and payouts" cols={[['booking_ref', 'Booking'], ['label', 'Party'], ['amount_cents', 'Amount', money], ['status', 'Status'], ['release_at', 'Release', t], ['paid_at', 'Paid', t]]} />} />
+      <Route path="finance" element={<FinanceReport />} />
       <Route path="communities" element={<Communities />} />
       <Route path="catalog" element={<ListView what="price-requests" title="Price change requests" cols={[['listing_name', 'Listing'], ['old_cents', 'Old', money], ['new_cents', 'New', money], ['reason', 'Reason'], ['status', 'Status']]} actions={decideBtn((r) => `/admin/price-requests/${r.id}/decide`)} />} />
       <Route path="reviews" element={<ListView what="reviews" title="Reviews" cols={[['target_name', 'About'], ['rating', 'Rating'], ['text', 'Text'], ['reviewer_name', 'Shown as'], ['removed', 'Removed']]}

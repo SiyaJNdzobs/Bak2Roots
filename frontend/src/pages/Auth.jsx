@@ -111,13 +111,32 @@ export function Signup() {
   return <SignupForm role={role.toUpperCase()} />;
 }
 
+function defaultBaselineMonths() {
+  const out = [];
+  const d = new Date();
+  d.setDate(1);
+  for (let i = 6; i >= 1; i--) {
+    const m = new Date(d.getFullYear(), d.getMonth() - i, 1);
+    const key = `${m.getFullYear()}-${String(m.getMonth() + 1).padStart(2, '0')}`;
+    const label = m.toLocaleString('en-ZA', { month: 'short', year: 'numeric' });
+    out.push({ month: key, label, revenue_rands: '', bookings: '', foot_traffic: '' });
+  }
+  return out;
+}
+
 function SignupForm({ role }) {
   const [terms] = useData(`/terms/${role}`, [role]);
   const [communities] = useData('/communities');
   const [f, setF] = useState({ first_name: '', last_name: '', email: '', phone: '', password: '', gender: '', languages: 'English', bio: '', business_name: '', category: 'ACCOMMODATION', community: 'Port Shepstone', address: '', price_rands: '',
     bank_name: '', account_number: '', account_name: '', accept_terms: false, popia_consent: false });
+  const [baseline, setBaseline] = useState(defaultBaselineMonths);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [addrCheck, setAddrCheck] = useState(null); const [checking, setChecking] = useState(false); const { setUser } = useAuth(); const nav = useNavigate();
   const s = (k) => (e) => { setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }); if (k === 'address' || k === 'community') setAddrCheck(null); };
+  const setBase = (idx, k, val) => setBaseline((prev) => prev.map((row, i) => (i === idx ? { ...row, [k]: val } : row)));
+  const baseTotalRev = baseline.reduce((a, x) => a + (Number(x.revenue_rands) || 0), 0);
+  const baseTotalBookings = baseline.reduce((a, x) => a + (Number(x.bookings) || 0), 0);
+  const hasAnyTraffic = baseline.some((x) => x.foot_traffic !== '');
+  const baseTotalTraffic = hasAnyTraffic ? baseline.reduce((a, x) => a + (Number(x.foot_traffic) || 0), 0) : null;
   const checkAddr = async () => {
     setChecking(true); setAddrCheck(null);
     try { const r = await api('/verify-address', { method: 'POST', body: { address: f.address, community: f.community || communities?.[0]?.name || 'Port Shepstone' } }); setAddrCheck(r); }
@@ -130,6 +149,12 @@ function SignupForm({ role }) {
       languages: f.languages.split(',').map((x) => x.trim()).filter(Boolean), business_name: f.business_name, category: f.category,
       community: f.community || communities?.[0]?.name || 'Port Shepstone', address: f.address,
       price_rands: Number(f.price_rands || 0), accept_terms: f.accept_terms, popia_consent: f.popia_consent, terms_version: terms?.version,
+      baseline_months: role === 'OPERATOR' ? baseline.map((m) => ({
+        month: m.month,
+        revenue_rands: Math.max(0, Number(m.revenue_rands || 0)),
+        bookings: Math.max(0, Math.round(Number(m.bookings || 0))),
+        foot_traffic: m.foot_traffic === '' ? null : Math.max(0, Math.round(Number(m.foot_traffic))),
+      })) : [],
       bank: provider ? { bank_name: f.bank_name, account_number: f.account_number, account_name: f.account_name } : null };
     try { const d = await api('/auth/register', { method: 'POST', body }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
@@ -163,6 +188,38 @@ function SignupForm({ role }) {
           </div>}
           <p className="muted" style={{ fontSize: '.85rem', marginTop: 4 }}>We verify that your address sits inside your chosen community to protect travellers from scams. Sign-up is declined if it falls outside the boundary.</p>
           <Field label="Starting price in rand" type="number" required value={f.price_rands} onChange={s('price_rands')} placeholder="850" testid="signup-price" />
+          <div className="card tint" style={{ marginTop: 18, marginBottom: 12 }} data-testid="signup-baseline-section">
+            <div className="kicker">Past 6 Months Business Records</div>
+            <h3 style={{ marginTop: 4, marginBottom: 6 }}>Your last 6 months before Bak2Roots</h3>
+            <p className="muted" style={{ fontSize: '.85rem', marginTop: 0 }}>
+              Record your previous 6 months of revenue, bookings and foot traffic (if tracked). This baseline helps measure your business growth after 6 months on the platform.
+            </p>
+            <div className="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Month</th>
+                    <th>Revenue (R)</th>
+                    <th>Bookings</th>
+                    <th>Foot traffic (optional)</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {baseline.map((m, i) => (
+                    <tr key={m.month}>
+                      <td style={{ whiteSpace: 'nowrap' }}><b>{m.label}</b></td>
+                      <td><input type="number" min="0" step="0.01" required placeholder="0" value={m.revenue_rands} onChange={(e) => setBase(i, 'revenue_rands', e.target.value)} data-testid={`baseline-rev-${i}`} style={{ minWidth: 96 }} /></td>
+                      <td><input type="number" min="0" step="1" required placeholder="0" value={m.bookings} onChange={(e) => setBase(i, 'bookings', e.target.value)} data-testid={`baseline-bookings-${i}`} style={{ minWidth: 74 }} /></td>
+                      <td><input type="number" min="0" step="1" placeholder="Optional" value={m.foot_traffic} onChange={(e) => setBase(i, 'foot_traffic', e.target.value)} data-testid={`baseline-traffic-${i}`} style={{ minWidth: 82 }} /></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className="mono" style={{ fontSize: '.84rem', marginBottom: 0, marginTop: 10 }} data-testid="baseline-totals">
+              6-month total — Revenue: <b>R{baseTotalRev.toLocaleString('en-ZA', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</b> &nbsp;|&nbsp; Bookings: <b>{baseTotalBookings}</b>{baseTotalTraffic !== null ? <> &nbsp;|&nbsp; Foot traffic: <b>{baseTotalTraffic}</b></> : ''}
+            </p>
+          </div>
         </>}
         {provider && <><Field label="Short bio" type="textarea" value={f.bio} onChange={s('bio')} placeholder="Tell travellers about yourself" testid="signup-bio" />
           <h3 style={{ marginTop: 26 }}>Payout account</h3><p className="muted">Sent straight to Paystack to create your payout recipient. Bak2Roots never stores bank details.</p>

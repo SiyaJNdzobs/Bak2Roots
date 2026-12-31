@@ -5,10 +5,31 @@ import { useAuth } from '../App.jsx';
 import { useData } from './Public.jsx';
 import { Field } from './Auth.jsx';
 
-export function Earnings({ path = '/earnings' }) {
-  const [e] = useData(path);
-  return <div className="list" data-testid="earnings-list">{e?.map((x, i) => <div className="row" key={i}><span className="mono">{x.booking_ref}</span><span>{x.status === 'PAID' ? `Paid ${fmt(x.paid_at)}` : x.status === 'SCHEDULED' ? `Scheduled for ${fmt(x.release_at)}` : x.status.toLowerCase()} {x.note}</span><b className="mono">{R(x.amount_cents)}</b></div>)}
-    {e && !e.length && <p className="muted">No earnings yet.</p>}</div>;
+export function Earnings({ path = '/earnings', showDownloads = false }) {
+  const [e, load] = useData(path);
+  return <div>
+    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
+      {showDownloads && <>
+        <a className="btn small" href={fileUrl('/operator/earnings/report.pdf')} data-testid="op-download-pdf">Download Payout Statement (PDF)</a>
+        <a className="btn small ghost" href={fileUrl('/operator/earnings/report.csv')} data-testid="op-download-csv">Download Payout Statement (CSV)</a>
+      </>}
+      <button type="button" className="btn small ghost" onClick={load} data-testid="refresh-earnings-btn">Refresh status</button>
+    </div>
+    <div className="list" data-testid="earnings-list">
+      {e?.map((x, i) => <div className="row" key={i}>
+        <div>
+          <b className="mono">{x.booking_ref}</b>{x.label ? ` — ${x.label}` : ''}<br />
+          <span className="muted" style={{ fontSize: '.86rem' }}>
+            {x.status === 'PAID' ? `Paid ${fmt(x.paid_at)}` : x.status === 'SCHEDULED' ? `Releases ${fmt(x.release_at)}` : x.status.toLowerCase()}
+            {x.gross_cents != null && ` • Gross ${R(x.gross_cents)} • Fee ${R(x.fee_cents || 0)}`}
+            {x.note ? ` • ${x.note}` : ''}
+          </span>
+        </div>
+        <b className="mono">{R(x.amount_cents)}</b>
+      </div>)}
+      {e && !e.length && <p className="muted">No earnings yet.</p>}
+    </div>
+  </div>;
 }
 
 export function CrewHome() {
