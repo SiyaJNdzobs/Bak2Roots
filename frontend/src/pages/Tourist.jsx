@@ -372,34 +372,50 @@ export function BookingDetail() {
 export function Sos() {
   const [bs] = useData('/bookings'); const [count, setCount] = useState(null); const [sent, setSent] = useState(null);
   const [distressSent, setDistressSent] = useState(null); const [distressNote, setDistressNote] = useState('');
-  const [distressBusy, setDistressBusy] = useState(false); const [err, setErr] = useState(''); const timer = useRef();
-  const active = bs?.find((b) => b.status === 'PAID' && b.start_date <= new Date().toISOString().slice(0, 10) && new Date().toISOString().slice(0, 10) <= b.end_date);
-  const distressBooking = active || bs?.find((b) => b.status === 'PAID');
+  const [distressBusy, setDistressBusy] = useState(false); const [err, setErr] = useState(''); const [selectedRef, setSelectedRef] = useState(''); const timer = useRef();
+  const confirmed = (bs || []).filter((b) => b.status === 'PAID' || b.status === 'COMPLETED');
+  const today = new Date().toISOString().slice(0, 10);
+  const defaultBooking = confirmed.find((b) => b.status === 'PAID' && b.start_date <= today && today <= b.end_date)
+    || confirmed.find((b) => b.status === 'PAID')
+    || confirmed[0];
+  const targetBooking = confirmed.find((b) => b.ref === selectedRef) || defaultBooking;
+  useEffect(() => { if (!selectedRef && defaultBooking?.ref) setSelectedRef(defaultBooking.ref); }, [defaultBooking?.ref, selectedRef]);
   useEffect(() => { if (count === null) return; if (count === 0) { fire(); return; } timer.current = setTimeout(() => setCount(count - 1), 1000); return () => clearTimeout(timer.current); }, [count]);
-  const fire = () => { setCount(null); const go = (pos) => api('/sos', { method: 'POST', body: { booking_ref: active.ref, lat: pos?.coords.latitude ?? null, lng: pos?.coords.longitude ?? null } }).then(setSent).catch((e) => setErr(e.message));
-    navigator.geolocation ? navigator.geolocation.getCurrentPosition(go, () => go(null), { timeout: 5000 }) : go(null); };
+  const fire = () => {
+    if (!targetBooking) return setErr('You need a confirmed booking to send SOS.');
+    setCount(null); setErr('');
+    const go = (pos) => api('/sos', { method: 'POST', body: { booking_ref: targetBooking.ref, lat: pos?.coords.latitude ?? null, lng: pos?.coords.longitude ?? null } }).then(setSent).catch((e) => setErr(e.message));
+    navigator.geolocation ? navigator.geolocation.getCurrentPosition(go, () => go(null), { timeout: 5000 }) : go(null);
+  };
   const sendDistress = () => {
-    if (!distressBooking) return setErr('You need a confirmed booking to alert your guide and security.');
+    if (!targetBooking) return setErr('You need a confirmed booking to alert your guide and security.');
     setErr(''); setDistressBusy(true);
     const go = (pos) => api('/sos/distress', {
       method: 'POST',
-      body: { booking_ref: distressBooking.ref, lat: pos?.coords.latitude ?? null, lng: pos?.coords.longitude ?? null, note: distressNote },
+      body: { booking_ref: targetBooking.ref, lat: pos?.coords.latitude ?? null, lng: pos?.coords.longitude ?? null, note: distressNote },
     }).then((res) => { setDistressSent(res); setDistressNote(''); }).catch((e) => setErr(e.message)).finally(() => setDistressBusy(false));
     navigator.geolocation ? navigator.geolocation.getCurrentPosition(go, () => go(null), { timeout: 5000 }) : go(null);
   };
   const [status, reload] = useData(sent ? `/sos/${sent.id}` : null, [sent?.id]);
   useEffect(() => { if (!sent) return; const t = setInterval(reload, 4000); return () => clearInterval(t); }, [sent]);
   return <div className="wrap fade"><section style={{ maxWidth: 580 }}><h1 style={{ fontSize: '3rem' }}>SOS &amp; Distress</h1>
-    {!active && <p className="muted" data-testid="sos-inactive">Emergency SOS activates between your trip start and end dates. For an emergency now call the numbers below.</p>}
-    {active && !sent && count === null && <button className="sos-btn" onClick={() => setCount(5)} data-testid="sos-send-btn">Send SOS to my guide and security</button>}
-    {count !== null && <div><p className="price">Sending in {count}</p><button className="btn" style={{ width: '100%', padding: 26, fontSize: '1.3rem' }} onClick={() => { clearTimeout(timer.current); setCount(null); }} data-testid="sos-cancel-btn">Cancel</button></div>}
+    {bs && !targetBooking && <p className="muted" data-testid="sos-inactive">You have no confirmed booking yet. Book a trip to alert your guide and security, or call the emergency numbers below.</p>}
+    {confirmed.length > 1 && (
+      <label style={{ marginBottom: 14 }}>Booking
+        <select value={targetBooking?.ref || ''} onChange={(e) => setSelectedRef(e.target.value)} data-testid="sos-booking-select">
+          {confirmed.map((b) => <option key={b.ref} value={b.ref}>{b.ref} — {b.start_date} to {b.end_date} ({b.status})</option>)}
+        </select>
+      </label>
+    )}
+    {targetBooking && !sent && count === null && <button type="button" className="sos-btn" onClick={() => setCount(5)} data-testid="sos-send-btn">Send SOS to my guide and security</button>}
+    {count !== null && <div><p className="price">Sending in {count}</p><button type="button" className="btn" style={{ width: '100%', padding: 26, fontSize: '1.3rem' }} onClick={() => { clearTimeout(timer.current); setCount(null); }} data-testid="sos-cancel-btn">Cancel</button></div>}
     {sent && <div className="okmsg" data-testid="sos-sent">Alert sent at {new Date(sent.at).toLocaleTimeString('en-ZA', { hour: '2-digit', minute: '2-digit' })}. {status?.responder ? `${status.responder} is responding.` : 'Waiting for your crew to respond.'}</div>}
 
     <div className="card tint" style={{ marginTop: 26 }}>
       <h3 style={{ marginBottom: 6 }}>Distress Message (WhatsApp &amp; Email)</h3>
       <p className="muted" style={{ marginTop: 0, fontSize: '.9rem' }}>Send an instant distress message to your assigned guide and security officer via WhatsApp and email. Every distress alert is logged for safety monitoring.</p>
       <Field label="Optional message (what do you need?)" type="textarea" value={distressNote} onChange={(e) => setDistressNote(e.target.value)} placeholder="e.g. Delayed at pickup point, please call me" testid="distress-note" />
-      <button type="button" className="distress-btn" disabled={!distressBooking || distressBusy} onClick={sendDistress} data-testid="distress-send-btn">
+      <button type="button" className="distress-btn" disabled={!targetBooking || distressBusy} onClick={sendDistress} data-testid="distress-send-btn">
         {distressBusy ? 'Sending distress alert...' : 'Send Distress Message to Guide & Security'}
       </button>
       {distressSent && <div className="okmsg" data-testid="distress-sent">Distress message recorded and sent via WhatsApp &amp; email{distressSent.sent_to?.length ? ` to ${distressSent.sent_to.join(', ')}` : ' (crew assignment pending; support team notified)'}.</div>}

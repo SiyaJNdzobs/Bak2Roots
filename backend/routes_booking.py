@@ -112,8 +112,9 @@ async def booking_detail(ref: str, u=Depends(role("TOURIST", "ADMIN"))):
         crew.append({"kind": g["kind"], "status": g["status"], "name": f"{h['first_name']} {h['last_name']}" if h else None,
                      "phone": dec(h.get("phone_enc")) if h else None, "id": h["id"] if h else None, "arrived": g.get("arrived_at")})
     reviewed = await db.reviews.find_one({"booking_ref": ref})
+    sos_active = b["status"] in ("PAID", "COMPLETED")
     return {**b, "crew": crew, "reviewed": bool(reviewed), "emergency": EMERGENCY,
-            "sos_active": b["status"] == "PAID" and b["start_date"] <= date.today().isoformat() <= b["end_date"]}
+            "sos_active": sos_active}
 
 
 # ---------- SIMULATED Paystack hosted checkout ----------
@@ -446,8 +447,8 @@ class SosIn(BaseModel):
 @r.post("/sos")
 async def sos(body: SosIn, u=Depends(role("TOURIST"))):
     b = await booking_for(body.booking_ref, u)
-    if not (b["status"] == "PAID" and b["start_date"] <= date.today().isoformat() <= b["end_date"]):
-        raise HTTPException(400, "SOS is available only during your trip dates.")
+    if b["status"] not in ("PAID", "COMPLETED"):
+        raise HTTPException(400, "SOS requires a confirmed booking.")
     sid = new_id()
     await db.sos.insert_one({"id": sid, "kind": "SOS", "booking_ref": b["ref"], "tourist_id": u["id"], "tourist_name": b["lead_name"],
                              "tourist_phone": dec(u.get("phone_enc")), "lat": body.lat, "lng": body.lng, "note": body.note,

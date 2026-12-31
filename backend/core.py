@@ -131,8 +131,8 @@ async def audit(actor, action, target="", detail=""):
 
 
 async def send_email(to, subject, body):
-    key = (os.environ.get("EMAIL_API_KEY") or "").strip()
-    sender = (os.environ.get("EMAIL_FROM") or "").strip() or "Bak2Roots <onboarding@resend.dev>"
+    key = (os.environ.get("EMAIL_API_KEY") or os.environ.get("RESEND_API_KEY") or "").strip()
+    sender = (os.environ.get("EMAIL_FROM") or os.environ.get("RESEND_FROM") or "").strip() or "Bak2Roots <onboarding@resend.dev>"
     status = "QUEUED"
     error = ""
     if key:
@@ -150,7 +150,7 @@ async def send_email(to, subject, body):
             status = "FAILED"
             error = str(ex)[:200]
     else:
-        error = "Missing EMAIL_API_KEY in Render environment"
+        error = "Missing EMAIL_API_KEY / RESEND_API_KEY in Render environment"
     await db.outbox.insert_one({"id": new_id(), "channel": "EMAIL", "to": to, "subject": subject,
                                 "body": body, "status": status, "error": error, "at": iso()})
 
@@ -163,8 +163,8 @@ def _wa_digits(phone):
 
 
 async def send_whatsapp(phone, body):
-    pid = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
-    tok = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
+    pid = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or os.environ.get("META_PHONE_NUMBER_ID") or "").strip()
+    tok = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or os.environ.get("WHATSAPP_TOKEN") or os.environ.get("META_ACCESS_TOKEN") or "").strip()
     status = "QUEUED"
     error = ""
     to_digits = _wa_digits(phone)

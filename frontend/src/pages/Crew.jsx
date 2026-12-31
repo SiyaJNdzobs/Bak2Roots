@@ -78,6 +78,9 @@ export function RouteSnapshot() {
 
 export function Earnings({ path = '/earnings', showDownloads = false }) {
   const [e, load] = useData(path);
+  const totalNet = (e || []).filter((x) => x.status !== 'CANCELLED').reduce((a, x) => a + (x.amount_cents || 0), 0);
+  const paidNet = (e || []).filter((x) => x.status === 'PAID').reduce((a, x) => a + (x.amount_cents || 0), 0);
+  const schedNet = (e || []).filter((x) => x.status === 'SCHEDULED' || x.status === 'SENDING').reduce((a, x) => a + (x.amount_cents || 0), 0);
   return <div>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginBottom: 14 }}>
       {showDownloads && <>
@@ -86,6 +89,13 @@ export function Earnings({ path = '/earnings', showDownloads = false }) {
       </>}
       <button type="button" className="btn small ghost" onClick={load} data-testid="refresh-earnings-btn">Refresh status</button>
     </div>
+    {e?.length > 0 && (
+      <div className="grid3" style={{ marginBottom: 16 }}>
+        <div className="stat"><span className="muted">Total Earned</span><b>{R(totalNet)}</b></div>
+        <div className="stat"><span className="muted">Paid Out</span><b>{R(paidNet)}</b></div>
+        <div className="stat"><span className="muted">Scheduled</span><b>{R(schedNet)}</b></div>
+      </div>
+    )}
     <div className="list" data-testid="earnings-list">
       {e?.map((x, i) => <div className="row" key={i}>
         <div>
@@ -98,7 +108,7 @@ export function Earnings({ path = '/earnings', showDownloads = false }) {
         </div>
         <b className="mono">{R(x.amount_cents)}</b>
       </div>)}
-      {e && !e.length && <p className="muted">No earnings yet.</p>}
+      {e && !e.length && <p className="muted">No earnings yet. Once a traveller books your service, earnings appear here automatically.</p>}
     </div>
   </div>;
 }

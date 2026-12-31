@@ -198,7 +198,10 @@ async def confirm_drop(did: str, u=Depends(CREW)):
 @r.get("/earnings")
 async def earnings(u=Depends(role("GUIDE", "SECURITY", "OPERATOR"))):
     await release_due_payouts()
-    rows = await db.ledger.find({"party_id": u["id"]}, {"_id": 0}).sort("created_at", -1).to_list(200)
+    q = {"party_id": u["id"]}
+    if u.get("operator_id"):
+        q = {"$or": [{"party_id": u["id"]}, {"operator_id": u["operator_id"]}]}
+    rows = await db.ledger.find(q, {"_id": 0}).sort("created_at", -1).to_list(200)
     return [{
         "booking_ref": e["booking_ref"],
         "label": e.get("listing_name") or e.get("label", ""),
@@ -256,14 +259,19 @@ async def operator_home(u=Depends(role("OPERATOR", allow_pending=True))):
     op = await my_operator(u)
     lst = await db.listings.find({"operator_id": op["id"]}, {"_id": 0}).to_list(20)
     ids = [l["id"] for l in lst]
-    bookings = await db.bookings.find({"items.listing_id": {"$in": ids}, "status": {"$in": ["PAID", "COMPLETED", "CANCELLED"]}}, {"_id": 0}).sort("start_date", 1).to_list(200)
+    await complete_due_bookings()
+    await release_due_payouts()
+    bookings = await db.bookings.find(
+        {"$or": [{"items.listing_id": {"$in": ids}}, {"quote.lines.operator_id": op["id"]}],
+         "status": {"$in": ["PAID", "COMPLETED", "CANCELLED"]}},
+        {"_id": 0},
+    ).sort("start_date", -1).to_list(200)
     out = []
     for b in bookings:
         mine = [l for l in b["quote"]["lines"] if l["operator_id"] == op["id"]]
         names = b["guest_names"] if op["category"] == "ACCOMMODATION" else [b["lead_name"]]
         out.append({"ref": b["ref"], "status": b["status"], "start_date": b["start_date"], "end_date": b["end_date"], "guests": b["guests"],
                     "lines": mine, "guest_names": names, "arrival": b["arrival"], "transport": b.get("transport"), "acknowledged": op["id"] in b.get("acks", [])})
-    await release_due_payouts()
     rev = await db.revenue.find_one({"operator_id": op["id"]}, {"_id": 0})
     return {
         "operator": {k: v for k, v in op.items() if k != "phone_enc"},

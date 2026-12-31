@@ -25,7 +25,7 @@ export function OperatorHome() {
         <select onChange={(e) => setAsg({ ...asg, vehicle_id: e.target.value })} data-testid="assign-vehicle-select"><option value="">Vehicle</option>{fleet?.vehicles.filter((v) => v.status === 'VERIFIED').map((v) => <option key={v.id} value={v.id}>{v.label} {v.registration}</option>)}</select>
         <button className="btn small" onClick={() => act(() => api(`/operator/bookings/${b.ref}/assign`, { method: 'POST', body: asg }), 'Driver assigned. The tourist was told.')} data-testid="assign-btn">Assign</button></div>)}</div>
       {!b.acknowledged && b.status === 'PAID' && <button className="btn small ghost" onClick={() => act(() => api(`/operator/bookings/${b.ref}/ack`, { method: 'POST' }), 'Acknowledged.')} data-testid="ack-btn">Acknowledge</button>}</div>)}
-      {!h.bookings.length && <p className="muted">No bookings yet.</p>}</div>}
+      {!h.bookings.length && <p className="muted">No bookings for {h.operator.name} yet. Once a traveller includes your listing in a trip, it appears here automatically.</p>}</div>}
     {t === 'listings' && <div className="split"><div className="list">{h.listings.map((l) => <div className="row" key={l.id}><span><b>{l.name}</b> <span className="tag">{l.status}</span></span><span className="mono">{R(l.price_cents)} {unitName(l.unit)}</span></div>)}
       <h3 style={{ marginTop: 24 }}>Pending changes</h3>{h.price_requests.map((p) => <div className="row" key={p.id}><span>{R(p.old_cents)} to {R(p.new_cents)}</span><span className="tag">{p.status}</span></div>)}
       <h3 style={{ marginTop: 24 }}>Past 6 months baseline (before Bak2Roots)</h3>
