@@ -82,6 +82,21 @@ th,td{text-align:left;padding:9px 8px;border-bottom:1px solid #b9ae9b;vertical-a
 th{font-family:var(--mono);font-size:.75rem;text-transform:uppercase;letter-spacing:.06em}
 .tl{border-left:2px solid var(--ochre);padding-left:16px}
 .tl div{margin-bottom:10px}
+.item-meta{display:flex;align-items:center;gap:14px;min-width:0;flex:1}
+.thumb{width:76px;height:76px;object-fit:cover;border:1.5px solid var(--line);flex-shrink:0;background:var(--paper2);display:block}
+.thumb-sm{width:46px;height:46px;object-fit:cover;border:1px solid var(--line);flex-shrink:0;background:var(--paper2);display:block}
+.dir-link{display:inline-block;font-family:var(--mono);font-size:.76rem;color:var(--sea);text-decoration:underline;margin-top:4px}
+.pay-card{border:1.5px solid var(--line);background:#FBF8F2;padding:22px;margin-top:16px}
+.pay-brand{display:inline-block;font-family:var(--mono);font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--sea);margin-bottom:10px}
+.wallet-btn{width:100%;padding:16px;font:700 1.05rem var(--sans);border:1.5px solid var(--ink);cursor:pointer;margin-top:10px}
+.apple-btn{background:#000;color:#fff;border-color:#000}
+.google-btn{background:#fff;color:#1B1A17;border-color:#1B1A17}
+.wallet-btn:disabled{opacity:.5;cursor:not-allowed}
+.distress-btn{width:100%;padding:20px;margin-top:16px;font:700 1.1rem var(--sans);background:var(--ochre);color:#fff;border:1.5px solid var(--ochre);cursor:pointer}
+.distress-btn:disabled{opacity:.5;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0 16px}
+.chip{font:700 .82rem var(--sans);padding:7px 12px;border:1.5px solid var(--line);background:transparent;color:var(--ink);cursor:pointer}
+.chip.on{background:var(--sea);color:#fff;border-color:var(--sea)}
 @media(max-width:860px){.hero,.grid2,.split,.pkg,.side{grid-template-columns:minmax(0,1fr)}.grid3,.steps{grid-template-columns:minmax(0,1fr)}.steps>div{border-right:0;border-bottom:1.5px solid var(--line)}
 .nav.desk{display:none}.bottombar{display:flex;position:fixed;bottom:0;left:0;right:0;background:var(--ink);z-index:30}
 .bottombar a{flex:1;color:var(--paper);text-align:center;padding:14px 4px;font-size:.8rem;text-decoration:none;border-right:1px solid #444}

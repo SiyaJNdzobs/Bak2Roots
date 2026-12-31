@@ -5,8 +5,8 @@ import { useAuth } from '../App.jsx';
 import { useData } from './Public.jsx';
 import { Field } from './Auth.jsx';
 
-const LINKS = [['', 'Overview'], ['verification', 'Verification'], ['users', 'Users'], ['bookings', 'Bookings'], ['gigs', 'Gigs'], ['sos', 'SOS'], ['finance', 'Finance and ledger'],
-  ['catalog', 'Price requests'], ['reviews', 'Reviews'], ['feedback', 'Feedback'], ['popia', 'POPIA requests'], ['outbox', 'Email and WhatsApp log'], ['audit', 'Audit log'], ['media', 'Tour video'], ['admins', 'Admins']];
+const LINKS = [['', 'Overview'], ['verification', 'Verification'], ['users', 'Users'], ['bookings', 'Bookings'], ['gigs', 'Gigs'], ['sos', 'SOS & Distress'], ['finance', 'Finance and ledger'],
+  ['communities', 'Communities'], ['catalog', 'Price requests'], ['reviews', 'Reviews'], ['operator-feedback', 'Operator feedback'], ['feedback', 'Feedback'], ['popia', 'POPIA requests'], ['outbox', 'Email and WhatsApp log'], ['audit', 'Audit log'], ['media', 'Tour video'], ['admins', 'Admins']];
 
 function useAct(reload) {
   const [msg, setMsg] = useState('');
@@ -85,6 +85,36 @@ function Generate() {
     {err && <div className="err">{err}</div>}</div>;
 }
 
+function Communities() {
+  const [cs, load] = useData('/admin/communities'); const [msg, act] = useAct(load);
+  const [f, setF] = useState({ name: '', province: 'KwaZulu-Natal', radius_km: 45, whatsapp_group_url: '', about: '' });
+  const add = (e) => { e.preventDefault(); act(() => api('/admin/communities', { method: 'POST', body: { ...f, radius_km: +f.radius_km } }), 'Community added. It now appears on operator sign-up.'); setF({ name: '', province: 'KwaZulu-Natal', radius_km: 45, whatsapp_group_url: '', about: '' }); };
+  const setGroup = (c) => {
+    const link = window.prompt(`Paste the Tier 2 WhatsApp group invite link for ${c.name} (https://chat.whatsapp.com/...)`, c.whatsapp_group_url || '');
+    if (link === null) return;
+    act(() => api(`/admin/communities/${c.id}`, { method: 'PATCH', body: { whatsapp_group_url: link.trim() } }), 'WhatsApp group link saved. QR code updated on Operator sign-up.');
+  };
+  return <><h2>Communities</h2><p className="muted">Only admins can add communities. Operators pick from this list during sign-up, their address is verified inside the radius, and the Tier 2 WhatsApp group QR code appears under Operator sign-up.</p>
+    {msg && <div className="okmsg">{msg}</div>}
+    <div className="list">{cs?.map((c) => <div className="row" key={c.id}>
+      <div><b>{c.name}</b> <span className="muted">({c.province})</span><br /><span className="muted mono" style={{ fontSize: '.82rem' }}>Radius {c.radius_km} km{c.center_lat != null ? ` • ${Number(c.center_lat).toFixed(4)}, ${Number(c.center_lng).toFixed(4)}` : ''}</span>
+        <div className="muted" style={{ fontSize: '.82rem', marginTop: 3 }}>Tier 2 WhatsApp group: {c.whatsapp_group_url ? <a href={c.whatsapp_group_url} target="_blank" rel="noreferrer">{c.whatsapp_group_url}</a> : 'Not set yet'}</div>
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <button className="btn small ghost" onClick={() => setGroup(c)} data-testid={`comm-wa-btn-${c.name.toLowerCase().replace(/\s+/g, '-')}`}>Set WhatsApp group link</button>
+        <button className={`btn small ${c.active ? 'ghost' : ''}`} onClick={() => act(() => api(`/admin/communities/${c.id}`, { method: 'PATCH', body: { active: !c.active } }), c.active ? 'Community paused.' : 'Community activated.')}>{c.active ? 'Active — Pause' : 'Paused — Activate'}</button>
+      </div>
+    </div>)}</div>
+    <form className="card" style={{ maxWidth: 480, marginTop: 24 }} onSubmit={add}><h3>Add a new community</h3>
+      <Field label="Community name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="e.g. Margate" testid="comm-name" />
+      <Field label="Province" required value={f.province} onChange={(e) => setF({ ...f, province: e.target.value })} testid="comm-province" />
+      <Field label="Verification radius (km)" type="number" min={2} max={250} value={f.radius_km} onChange={(e) => setF({ ...f, radius_km: e.target.value })} testid="comm-radius" />
+      <Field label="Tier 2 WhatsApp group invite link (optional)" value={f.whatsapp_group_url} onChange={(e) => setF({ ...f, whatsapp_group_url: e.target.value })} placeholder="https://chat.whatsapp.com/..." testid="comm-wa-url" />
+      <Field label="Short description" type="textarea" value={f.about} onChange={(e) => setF({ ...f, about: e.target.value })} testid="comm-about" />
+      <p style={{ marginBottom: 0 }}><button className="btn small" data-testid="comm-add-btn">Add community</button></p>
+    </form></>;
+}
+
 function Admins() {
   const { user } = useAuth(); const [f, setF] = useState({ first_name: '', last_name: '', email: '', function: '', temp_password: '' }); const [msg, act] = useAct();
   if (user.admin_level !== 'MASTER') return <><h2>Admins</h2><p className="muted">Only the Master Admin adds admins and resets admin passwords.</p></>;
@@ -103,11 +133,13 @@ export function Admin() {
       <Route path="users" element={<Users />} />
       <Route path="bookings" element={<ListView what="bookings" title="Bookings" cols={[['ref', 'Ref'], ['lead_name', 'Lead booker'], ['start_date', 'Start'], ['guests', 'Guests'], ['status', 'Status'], ['quote', 'Total', (q) => R(q.total_cents)]]} />} />
       <Route path="gigs" element={<ListView what="gigs" title="Gigs" cols={[['booking_ref', 'Booking'], ['kind', 'Kind'], ['slot', 'Slot'], ['start_date', 'Start'], ['status', 'Status'], ['share_cents', 'Share', money]]} />} />
-      <Route path="sos" element={<ListView what="sos" title="SOS alerts" cols={[['at', 'Time', t], ['booking_ref', 'Booking'], ['tourist_name', 'Tourist'], ['status', 'Status'], ['responder', 'Responder'], ['incident_notes', 'Notes', (n) => n.map((x) => x.text).join('; ')]]} />} />
-      <Route path="finance" element={<ListView what="ledger" title="Ledger and payouts (Paystack Transfers SIMULATED)" cols={[['booking_ref', 'Booking'], ['label', 'Party'], ['amount_cents', 'Amount', money], ['status', 'Status'], ['release_at', 'Release', t], ['paid_at', 'Paid', t]]} />} />
+      <Route path="sos" element={<ListView what="sos" title="SOS & Distress alerts" cols={[['at', 'Time', t], ['kind', 'Type', (k) => k || 'SOS'], ['booking_ref', 'Booking'], ['tourist_name', 'Tourist'], ['channels', 'Channels'], ['status', 'Status'], ['responder', 'Responder'], ['note', 'Message'], ['incident_notes', 'Notes', (n) => (n || []).map((x) => x.text).join('; ')]]} />} />
+      <Route path="finance" element={<ListView what="ledger" title="Ledger and payouts" cols={[['booking_ref', 'Booking'], ['label', 'Party'], ['amount_cents', 'Amount', money], ['status', 'Status'], ['release_at', 'Release', t], ['paid_at', 'Paid', t]]} />} />
+      <Route path="communities" element={<Communities />} />
       <Route path="catalog" element={<ListView what="price-requests" title="Price change requests" cols={[['listing_name', 'Listing'], ['old_cents', 'Old', money], ['new_cents', 'New', money], ['reason', 'Reason'], ['status', 'Status']]} actions={decideBtn((r) => `/admin/price-requests/${r.id}/decide`)} />} />
       <Route path="reviews" element={<ListView what="reviews" title="Reviews" cols={[['target_name', 'About'], ['rating', 'Rating'], ['text', 'Text'], ['reviewer_name', 'Shown as'], ['removed', 'Removed']]}
         actions={(r, act) => !r.removed && <button className="btn small ghost" onClick={() => { const text = window.prompt('Reason for removal'); text && act(() => api(`/admin/reviews/${r.id}/remove`, { method: 'POST', body: { text } }), 'Removed and logged.'); }}>Remove</button>} />} />
+      <Route path="operator-feedback" element={<ListView what="operator-feedback" title="Operator feedback" cols={[['at', 'Time', t], ['operator_name', 'Operator'], ['booking_ref', 'Booking'], ['rating', 'Rating'], ['tourist_name', 'From'], ['text', 'Feedback']]} />} />
       <Route path="feedback" element={<ListView what="feedback" title="App feedback" cols={[['at', 'Time', t], ['role', 'From'], ['text', 'Text']]} />} />
       <Route path="popia" element={<ListView what="popia" title="POPIA requests" cols={[['at', 'Time', t], ['user_name', 'Person'], ['kind', 'Kind'], ['detail', 'Detail'], ['status', 'Status']]} actions={decideBtn((r) => `/admin/popia/${r.id}/resolve`)} />} />
       <Route path="outbox" element={<ListView what="outbox" title="Email and WhatsApp log" cols={[['at', 'Time', t], ['channel', 'Channel'], ['to', 'To'], ['subject', 'Subject'], ['status', 'Status']]} />} />

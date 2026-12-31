@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { api, fmt } from '../api';
+import { api, fmt, fileUrl } from '../api';
 import { useAuth, homeFor } from '../App.jsx';
 import { useData } from './Public.jsx';
 
@@ -65,30 +65,73 @@ export function Login() {
 const ROLES = [['tourist', 'Tourist', 'Book and travel. Your account is live straight away.'], ['guide', 'Tour guide', 'Accept gigs and guide groups. Verified by an admin.'],
   ['security', 'Security', 'Escort groups and respond to SOS alerts. PSIRA required.'], ['operator', 'Operator', 'List your stay, transport, activity or kitchen.']];
 
+function Tier2GroupQr({ community = 'Port Shepstone' }) {
+  const [communities] = useData('/communities');
+  const match = communities?.find((c) => c.name === community) || communities?.[0];
+  const groupUrl = match?.whatsapp_group_url || '';
+  const cname = match?.name || community;
+  return (
+    <div className="card tint" style={{ marginTop: 20 }} data-testid="tier2-wa-qr-card">
+      <div className="kicker">Informal Operators (Tier 2)</div>
+      <h3 style={{ marginTop: 4 }}>Join {cname} Informal Operators</h3>
+      <p className="muted" style={{ fontSize: '.9rem', marginTop: 0 }}>
+        Street-food cooks, artisans and informal operators join this WhatsApp group to receive visitor origin, arrival windows, estimated stop times and Google Maps routes — no personal guest details are ever shared.
+      </p>
+      {groupUrl ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, alignItems: 'center' }}>
+          <img
+            src={fileUrl(`/communities/whatsapp-qr?community=${encodeURIComponent(cname)}`)}
+            alt={`${cname} Informal Operators WhatsApp Group QR Code`}
+            style={{ width: 156, height: 156, background: '#fff', padding: 8, border: '1.5px solid var(--line)' }}
+            data-testid="tier2-wa-qr-img"
+          />
+          <div>
+            <p style={{ margin: '0 0 10px' }}><b>Scan with your phone camera</b> or tap below to join:</p>
+            <a className="btn small" href={groupUrl} target="_blank" rel="noreferrer" data-testid="tier2-wa-join-btn">Join {cname} Informal Operators</a>
+          </div>
+        </div>
+      ) : (
+        <p className="muted" style={{ marginBottom: 0 }}>The QR code for {cname} Informal Operators will appear here as soon as the WhatsApp group invite link is saved in Admin → Communities.</p>
+      )}
+    </div>
+  );
+}
+
 export function Signup() {
   const { role } = useParams();
   if (!role) return (
     <div className="wrap fade"><section><div className="kicker">Step 1</div><h1 style={{ fontSize: '3rem' }}>Who are you joining as?</h1>
-      <div className="grid2">{ROLES.map(([k, t, d], i) => <Link key={k} to={`/signup/${k}`} className="card" style={{ textDecoration: 'none' }} data-testid={`signup-role-${k}`}>
-        <div className="num">0{i + 1}</div><h3>{t}</h3><p className="muted">{d}</p></Link>)}</div>
-      <p className="muted">Admin accounts are never created here.</p></section></div>);
+      <div className="grid2">{ROLES.map(([k, t, d], i) => <div key={k}>
+        <Link to={`/signup/${k}`} className="card" style={{ display: 'block', textDecoration: 'none' }} data-testid={`signup-role-${k}`}>
+          <div className="num">0{i + 1}</div><h3>{t}</h3><p className="muted">{d}</p>
+        </Link>
+        {k === 'operator' && <Tier2GroupQr />}
+      </div>)}</div>
+      <p className="muted" style={{ marginTop: 18 }}>Admin accounts are never created here.</p></section></div>);
   return <SignupForm role={role.toUpperCase()} />;
 }
 
 function SignupForm({ role }) {
   const [terms] = useData(`/terms/${role}`, [role]);
-  const [f, setF] = useState({ first_name: '', last_name: '', email: '', phone: '', password: '', gender: '', languages: 'English', bio: '', business_name: '', category: 'ACCOMMODATION', address: '', price_rands: '',
+  const [communities] = useData('/communities');
+  const [f, setF] = useState({ first_name: '', last_name: '', email: '', phone: '', password: '', gender: '', languages: 'English', bio: '', business_name: '', category: 'ACCOMMODATION', community: 'Port Shepstone', address: '', price_rands: '',
     bank_name: '', account_number: '', account_name: '', accept_terms: false, popia_consent: false });
-  const [err, setErr] = useState(''); const { setUser } = useAuth(); const nav = useNavigate();
-  const s = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
+  const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [addrCheck, setAddrCheck] = useState(null); const [checking, setChecking] = useState(false); const { setUser } = useAuth(); const nav = useNavigate();
+  const s = (k) => (e) => { setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }); if (k === 'address' || k === 'community') setAddrCheck(null); };
+  const checkAddr = async () => {
+    setChecking(true); setAddrCheck(null);
+    try { const r = await api('/verify-address', { method: 'POST', body: { address: f.address, community: f.community || communities?.[0]?.name || 'Port Shepstone' } }); setAddrCheck(r); }
+    catch (x) { setAddrCheck({ ok: false, message: x.message }); } finally { setChecking(false); }
+  };
   const provider = role !== 'TOURIST';
   const submit = async (e) => {
-    e.preventDefault(); setErr('');
+    e.preventDefault(); setErr(''); setBusy(true);
     const body = { role, first_name: f.first_name, last_name: f.last_name, email: f.email, phone: f.phone, password: f.password, gender: f.gender, bio: f.bio,
-      languages: f.languages.split(',').map((x) => x.trim()).filter(Boolean), business_name: f.business_name, category: f.category, address: f.address,
+      languages: f.languages.split(',').map((x) => x.trim()).filter(Boolean), business_name: f.business_name, category: f.category,
+      community: f.community || communities?.[0]?.name || 'Port Shepstone', address: f.address,
       price_rands: Number(f.price_rands || 0), accept_terms: f.accept_terms, popia_consent: f.popia_consent, terms_version: terms?.version,
       bank: provider ? { bank_name: f.bank_name, account_number: f.account_number, account_name: f.account_name } : null };
-    try { const d = await api('/auth/register', { method: 'POST', body }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); }
+    try { const d = await api('/auth/register', { method: 'POST', body }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   return (
     <div className="wrap fade"><section className="split">
@@ -103,8 +146,18 @@ function SignupForm({ role }) {
         {role === 'GUIDE' && <Field label="Languages you guide in, separated by commas" value={f.languages} onChange={s('languages')} placeholder="English, Afrikaans, isiXhosa" testid="signup-languages" />}
         {role === 'OPERATOR' && <>
           <Field label="Business name" required value={f.business_name} onChange={s('business_name')} placeholder="Lagoon Breeze Guesthouse" testid="signup-business-name" />
+          <label>Community (verified against Google Maps)<select value={f.community} onChange={s('community')} data-testid="signup-community">
+            {(communities?.length ? communities : [{ id: 'ps', name: 'Port Shepstone', province: 'KwaZulu-Natal' }]).map((c) => <option key={c.id} value={c.name}>{c.name} ({c.province})</option>)}
+          </select></label>
           <label>Category<select value={f.category} onChange={s('category')} data-testid="signup-category">{['TRANSPORT', 'ACCOMMODATION', 'ADVENTURE', 'CULTURAL', 'ENTERTAINMENT', 'DINING', 'NIGHTLIFE'].map((c) => <option key={c}>{c}</option>)}</select></label>
-          <Field label="Business address" required value={f.address} onChange={s('address')} placeholder="Street, town, postal code" testid="signup-address" />
+          <Field label="Business street address" required value={f.address} onChange={s('address')} placeholder="12 Marine Drive, Port Shepstone, 4240" testid="signup-address" />
+          <p style={{ marginTop: 6 }}><button type="button" className="btn small ghost" disabled={checking || f.address.trim().length < 5} onClick={checkAddr} data-testid="verify-address-btn">{checking ? 'Checking on map...' : 'Verify address on Google Maps'}</button></p>
+          {addrCheck && <div className={addrCheck.ok ? 'okmsg' : 'err'} data-testid="address-check-result">
+            <b>{addrCheck.message}</b>
+            {addrCheck.lat != null && <div className="mono" style={{ fontSize: '.82rem', marginTop: 4 }}>Lat: {addrCheck.lat} &nbsp; Lng: {addrCheck.lng}</div>}
+            {addrCheck.map_embed_url && <iframe title="Verified location" src={addrCheck.map_embed_url} style={{ width: '100%', height: 200, border: '1px solid var(--line)', marginTop: 8 }} loading="lazy" />}
+          </div>}
+          <p className="muted" style={{ fontSize: '.85rem', marginTop: 4 }}>We verify that your address sits inside your chosen community to protect travellers from scams. Sign-up is declined if it falls outside the boundary.</p>
           <Field label="Starting price in rand" type="number" required value={f.price_rands} onChange={s('price_rands')} placeholder="850" testid="signup-price" />
         </>}
         {provider && <><Field label="Short bio" type="textarea" value={f.bio} onChange={s('bio')} placeholder="Tell travellers about yourself" testid="signup-bio" />
@@ -115,10 +168,12 @@ function SignupForm({ role }) {
         <label className="check"><input type="checkbox" checked={f.accept_terms} onChange={s('accept_terms')} data-testid="signup-accept-terms" /> I accept the {role.toLowerCase()} terms, version {terms?.version}.</label>
         <label className="check"><input type="checkbox" checked={f.popia_consent} onChange={s('popia_consent')} data-testid="signup-popia-consent" /> I have read the POPIA notice and agree to Bak2Roots processing my details for this purpose.</label>
         {err && <div className="err" data-testid="signup-error">{err}</div>}
-        <p><button className="btn" data-testid="signup-submit-btn">Continue</button></p>
+        <p><button className="btn" disabled={busy} data-testid="signup-submit-btn">{busy ? 'Verifying details...' : 'Continue'}</button></p>
       </form>
       <aside className="summary"><div className="kicker">Terms, version {terms?.version}</div><p style={{ fontSize: '.92rem' }}>{terms?.body}</p>
-        <p className="muted" style={{ fontSize: '.85rem' }}>We never ask for race, background, ID or passport numbers.</p></aside>
+        <p className="muted" style={{ fontSize: '.85rem' }}>We never ask for race, background, ID or passport numbers.</p>
+        {role === 'OPERATOR' && <Tier2GroupQr community={f.community} />}
+      </aside>
     </section></div>
   );
 }

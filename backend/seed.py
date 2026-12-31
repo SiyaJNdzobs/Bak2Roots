@@ -3,7 +3,7 @@ import random
 from datetime import timedelta
 from core import db, new_id, iso, now, enc, hash_pw
 
-C = "Port St. Johns"
+C = "Port Shepstone"
 OPS = [
     ("Weskus Horizon Executive Chauffeurs", "TRANSPORT", "Hendrik van der Merwe", "022 713 4821", "14 Hoof Street, Langebaan, 7357", "weskushorizon", 185000, "PER_DAY", (1, 4)),
     ("Saldanha Bay Coastal Shuttles", "TRANSPORT", "Thabo Mokoena", "022 714 2905", "88 Saldanha Road, Saldanha Bay, 7395", "saldanhashuttles", 265000, "PER_DAY", (5, 10)),
@@ -52,7 +52,7 @@ DOCS = {"GUIDE": ["ID_COPY", "POLICE_CLEARANCE", "GUIDE_REGISTRATION", "FIRST_AI
         "SECURITY": ["ID_COPY", "POLICE_CLEARANCE", "PSIRA_CERTIFICATE", "FIRST_AID", "PROOF_OF_ADDRESS"],
         "OPERATOR": ["BUSINESS_REGISTRATION", "TAX_CLEARANCE", "PUBLIC_LIABILITY", "PROOF_OF_ADDRESS"]}
 NO_EXPIRY = {"ID_COPY", "PROOF_OF_ADDRESS", "BUSINESS_REGISTRATION"}
-DOMAIN = "demo.bak2roots.co.za"
+DOMAIN = "gmail.com"
 
 
 def user_doc(first, last, email, role, pw, **kw):
@@ -72,7 +72,10 @@ async def seed():
     if await db.settings.find_one({"key": "seeded"}):
         return
     pw = {r: os.environ[f"SEED_PASSWORD_{r}"] for r in ["ADMIN", "OPERATOR", "GUIDE", "SECURITY", "TOURIST"]}
-    await db.communities.insert_one({"id": new_id(), "name": C, "province": "Eastern Cape", "active": True})
+    await db.communities.insert_one({
+        "id": new_id(), "name": C, "province": "KwaZulu-Natal",
+        "center_lat": -30.7411, "center_lng": 30.4547, "radius_km": 45.0, "active": True, "created_at": iso(),
+    })
     for r in ["TOURIST", "GUIDE", "SECURITY", "OPERATOR"]:
         await db.terms.insert_one({"id": new_id(), "role": r, "version": "1.0", "published_at": iso(), "body": TERMS[r]})
     for f, l, e, lvl, fn in ADMINS:

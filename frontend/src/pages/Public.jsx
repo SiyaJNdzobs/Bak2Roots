@@ -113,7 +113,14 @@ export function Catalog() {
       {added && <div className="okmsg">{added} added to your plan. <Link to="/plan">Open your plan</Link></div>}
       <div className="list" style={{ marginTop: 20 }}>{shown.map((l) => (
         <div className="row" key={l.id} data-testid="catalog-item">
-          <div style={{ maxWidth: 640 }}><Link to={`/operators/${l.operator_id}`}><b>{l.name}</b></Link><br /><span className="muted">{l.address}. {l.description}{l.seats_max ? ` Seats ${l.seats_min} to ${l.seats_max}.` : ''}</span></div>
+          <div className="item-meta" style={{ maxWidth: 680 }}>
+            <img className="thumb" src={src(l.image) || DRONE_IMG} alt={l.name} loading="lazy" />
+            <div>
+              <Link to={`/operators/${l.operator_id}`}><b>{l.name}</b></Link><br />
+              <span className="muted">{l.address}. {l.description}{l.seats_max ? ` Seats ${l.seats_min} to ${l.seats_max}.` : ''}</span>
+              {l.directions_url && <div><a className="dir-link" href={l.directions_url} target="_blank" rel="noreferrer" data-testid={`dir-link-${l.id}`}>Open directions in Google Maps</a></div>}
+            </div>
+          </div>
           <div style={{ textAlign: 'right' }}><div className="mono">{R(l.price_cents)} {unitName(l.unit)}</div><button className="btn small" onClick={() => { addToPlan(l); setAdded(l.name); }} data-testid={`add-to-plan-${l.id}`}>Add to package</button></div>
         </div>))}</div>
     </section></div>
@@ -134,7 +141,11 @@ export function Reviews() {
 export function OperatorPage() {
   const { id } = useParams(); const [o] = useData(`/operators/${id}`, [id]); const [added, setAdded] = useState(false);
   if (!o) return <div className="wrap"><p>Loading</p></div>;
-  return <div className="wrap fade"><section><div className="kicker">{catName(o.category)}</div><h1 style={{ fontSize: '3rem' }}>{o.name}</h1>
+  return <div className="wrap fade"><section><div className="kicker">{catName(o.category)}</div>
+    <div className="item-meta" style={{ marginBottom: 16 }}>
+      {o.image && <img className="thumb" style={{ width: 112, height: 112 }} src={src(o.image)} alt={o.name} />}
+      <div><h1 style={{ fontSize: '2.6rem', marginBottom: 4 }}>{o.name}</h1>{o.directions_url && <a className="dir-link" href={o.directions_url} target="_blank" rel="noreferrer">Open directions in Google Maps</a>}</div>
+    </div>
     <p>{o.description}</p><p className="muted">{o.address}. Accessibility: {o.accessibility || 'Ask the operator'}.</p>
     {o.listings.map((l) => <div className="row" key={l.id}><span>{l.name} <span className="mono">{R(l.price_cents)} {unitName(l.unit)}</span></span><button className="btn small" onClick={() => { addToPlan(l); setAdded(true); }} data-testid="operator-add-btn">Add to package</button></div>)}
     {added && <div className="okmsg">Added. <Link to="/plan">Open your plan</Link></div>}

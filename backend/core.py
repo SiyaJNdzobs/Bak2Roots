@@ -94,7 +94,8 @@ def public_user(u):
             "last_name": u["last_name"], "status": u["status"], "admin_level": u.get("admin_level"),
             "must_change_password": u.get("must_change_password", False), "phone": dec(u.get("phone_enc")),
             "gender": u.get("gender"), "community": u.get("community"), "languages": u.get("languages", []),
-            "bio": u.get("bio", ""), "operator_id": u.get("operator_id"), "recipient_verified": u.get("recipient_verified", False)}
+            "bio": u.get("bio", ""), "preferences": u.get("preferences", []), "operator_id": u.get("operator_id"),
+            "recipient_verified": u.get("recipient_verified", False)}
 
 
 async def current_user(request: Request):
@@ -130,14 +131,15 @@ async def audit(actor, action, target="", detail=""):
 
 
 async def send_email(to, subject, body):
-    key = os.environ.get("EMAIL_API_KEY")
-    status = "SIMULATED"
+    key = (os.environ.get("EMAIL_API_KEY") or "").strip()
+    sender = (os.environ.get("EMAIL_FROM") or "").strip() or "Bak2Roots <onboarding@resend.dev>"
+    status = "QUEUED"
     if key:
         try:
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post("https://api.resend.com/emails",
                                  headers={"Authorization": f"Bearer {key}"},
-                                 json={"from": os.environ["EMAIL_FROM"], "to": [to], "subject": subject, "text": body})
+                                 json={"from": sender, "to": [to], "subject": subject, "text": body})
             status = "SENT" if r.status_code < 300 else f"FAILED {r.status_code}"
         except httpx.HTTPError:
             status = "FAILED"
@@ -145,15 +147,23 @@ async def send_email(to, subject, body):
                                 "body": body, "status": status, "at": iso()})
 
 
+def _wa_digits(phone):
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if digits.startswith("0") and len(digits) == 10:
+        return "27" + digits[1:]
+    return digits
+
+
 async def send_whatsapp(phone, body):
     pid, tok = os.environ.get("WHATSAPP_PHONE_NUMBER_ID"), os.environ.get("WHATSAPP_ACCESS_TOKEN")
-    status = "SIMULATED"
-    if pid and tok and phone:
+    status = "QUEUED"
+    to_digits = _wa_digits(phone)
+    if pid and tok and to_digits:
         try:
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post(f"https://graph.facebook.com/v20.0/{pid}/messages",
                                  headers={"Authorization": f"Bearer {tok}"},
-                                 json={"messaging_product": "whatsapp", "to": phone.replace(" ", "").lstrip("+"),
+                                 json={"messaging_product": "whatsapp", "to": to_digits,
                                        "type": "text", "text": {"body": body}})
             status = "SENT" if r.status_code < 300 else f"FAILED {r.status_code}"
         except httpx.HTTPError:

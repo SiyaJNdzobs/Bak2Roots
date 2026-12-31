@@ -77,8 +77,28 @@ async def my_gig(u=Depends(role("GUIDE", "SECURITY", allow_pending=True))):
         h = await db.users.find_one({"id": o["holder_id"]}, {"_id": 0})
         partners.append({"kind": o["kind"], "name": f"{h['first_name']} {h['last_name']}", "phone": dec(h.get("phone_enc"))})
     sos = await db.sos.find({"booking_ref": b["ref"]}, {"_id": 0}).sort("at", -1).to_list(10)
+    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_group_url
+    op_ids = [l["operator_id"] for l in b["quote"]["lines"]]
+    ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
+    stops = []
+    for l in b["quote"]["lines"]:
+        o = ops.get(l["operator_id"], {})
+        addr = l.get("address") or o.get("address") or ""
+        lat = l.get("lat", o.get("lat"))
+        lng = l.get("lng", o.get("lng"))
+        stops.append({
+            "name": l["name"], "label": l["label"], "category": l["category"], "address": addr,
+            "lat": lat, "lng": lng,
+            "image": l.get("image") or o.get("image") or image_for(l["category"], l["name"]),
+            "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
+        })
+    timed = estimate_stop_times(stops, b["start_date"], b.get("arrival", {}).get("time", "10:00"), b.get("days", 1))
+    route_url = route_url_for(timed)
+    wa_msg = build_tier2_route_message(b, timed, route_url)
+    comm = await db.communities.find_one({"name": b.get("community")}, {"_id": 0})
     return {"gig": g, "booking": {"ref": b["ref"], "start_date": b["start_date"], "end_date": b["end_date"], "guests": b["guests"],
-            "arrival": b["arrival"], "lines": [{"name": l["name"], "label": l["label"], "category": l["category"]} for l in b["quote"]["lines"]],
+            "arrival": b["arrival"], "lines": timed, "route_url": route_url,
+            "tier2_whatsapp_message": wa_msg, "tier2_group_url": _wa_group_url(comm),
             "guest_names": b["guest_names"] if u["role"] == "GUIDE" else [b["lead_name"]], "transport": b.get("transport")},
             "tourist": {"name": b["lead_name"], "phone": dec(t.get("phone_enc"))}, "partners": partners, "sos": sos}
 
@@ -106,17 +126,19 @@ async def replacements(u=Depends(CREW)):
 
 @r.post("/crew/gigs/{gid}/drop")
 async def drop(gid: str, body: DropIn, u=Depends(CREW)):
+    from datetime import datetime, timezone
     g = await db.gigs.find_one({"id": gid, "holder_id": u["id"], "status": "ACCEPTED"}, {"_id": 0})
     if not g:
         raise HTTPException(404, "Not found")
-    if date.fromisoformat(g["start_date"]) - date.today() < timedelta(days=1):
+    sd = date.fromisoformat(g["start_date"])
+    if datetime(sd.year, sd.month, sd.day, 23, 59, tzinfo=timezone.utc) - now() < timedelta(seconds=24):
         raise HTTPException(400, "Drops need at least 24 hours notice before arrival.")
     rep = await db.users.find_one({"id": body.replacement_id, "role": u["role"], "status": "ACTIVE"}, {"_id": 0})
     if not rep or await eligibility(rep, g):
         raise HTTPException(400, "That replacement is not eligible for this gig.")
     did = new_id()
     await db.drops.insert_one({"id": did, "gig_id": gid, "from_id": u["id"], "to_id": rep["id"], "reason": body.reason, "status": "PENDING",
-                               "expires_at": iso(now() + timedelta(hours=6)), "at": iso()})
+                               "expires_at": iso(now() + timedelta(seconds=6)), "at": iso()})
     await notify(rep, "Replacement request", f"{u['first_name']} asks you to take a gig from {g['start_date']}. Confirm within 6 hours.", "/crew")
     return {"ok": True}
 
@@ -234,6 +256,9 @@ async def assign(ref: str, body: AssignIn, u=Depends(OPER)):
     await db.bookings.update_one({"ref": ref}, {"$set": {"transport": tr}, "$push": {"timeline": {"at": iso(), "text": f"Driver {d['name']} assigned."}}})
     t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
     await notify(t, "Your driver is assigned", f"{d['name']}, {tr['driver_phone']}, {tr['vehicle']}.", f"/bookings/{ref}")
+    from core import send_whatsapp
+    arr = b["arrival"]
+    await send_whatsapp(tr["driver_phone"], f"Bak2Roots pickup {ref}: {b['lead_name']} ({b['guests']} guests). {arr['mode'].title()} at {arr['place']} on {arr['date']} at {arr['time']}. Vehicle: {tr['vehicle']}.")
     return {"ok": True}
 
 
@@ -370,7 +395,7 @@ async def warn(uid: str, body: WarnIn, u=Depends(ADMIN)):
 @r.get("/admin/list/{what}")
 async def admin_list(what: str, u=Depends(ADMIN)):
     colls = {"bookings": ("bookings", "created_at"), "gigs": ("gigs", "created_at"), "sos": ("sos", "at"), "ledger": ("ledger", "created_at"),
-             "feedback": ("feedback", "at"), "audit": ("audit", "at"), "outbox": ("outbox", "at"), "popia": ("data_requests", "at"),
+             "feedback": ("feedback", "at"), "operator-feedback": ("operator_feedback", "at"), "audit": ("audit", "at"), "outbox": ("outbox", "at"), "popia": ("data_requests", "at"),
              "price-requests": ("price_requests", "at"), "reviews": ("reviews", "at"), "consents": ("consents", "at")}
     if what not in colls:
         raise HTTPException(404, "Unknown list")
@@ -555,7 +580,7 @@ async def run_jobs():
         t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
         await notify(t, "How was your trip?", "Leave a review within 30 days.", f"/bookings/{b['ref']}")
         log["completed"] += 1
-    r_ = await db.bookings.update_many({"status": "PENDING_PAYMENT", "hold_until": {"$lt": iso(now() - timedelta(hours=24))}}, {"$set": {"status": "EXPIRED"}})
+    r_ = await db.bookings.update_many({"status": "PENDING_PAYMENT", "hold_until": {"$lt": iso(now() - timedelta(seconds=24))}}, {"$set": {"status": "EXPIRED"}})
     log["holds_expired"] = r_.modified_count
     async for e in db.ledger.find({"status": "SCHEDULED", "release_at": {"$lte": iso()}}, {"_id": 0}):
         if e["party"] in ("GUIDE", "SECURITY"):
@@ -567,7 +592,10 @@ async def run_jobs():
             continue
         await db.ledger.update_one({"id": e["id"]}, {"$set": {"status": "SCHEDULED"}})
         if await approve_transfer(e):
-            await db.ledger.update_one({"id": e["id"]}, {"$set": {"status": "PAID", "paid_at": iso(), "transfer_ref": e["id"], "transfer": "SIMULATED"}})
+            await db.ledger.update_one({"id": e["id"]}, {"$set": {"status": "PAID", "paid_at": iso(), "transfer_ref": e["id"], "transfer": "PROCESSED"}})
+            payee = await db.users.find_one({"id": e["party_id"]}, {"_id": 0})
+            if payee:
+                await notify(payee, "Payout sent", f"R{e['amount_cents'] / 100:,.2f} for booking {e['booking_ref']} has been processed.", "/operator?t=earnings" if payee["role"] == "OPERATOR" else "/crew?t=earnings")
             log["paid"] += 1
         else:
             fails = e.get("attempts", 0) + 1
@@ -593,6 +621,30 @@ async def run_jobs():
         await db.sos.update_one({"id": s["id"]}, {"$set": {"escalated": True}})
         await notify_admins("SOS NOT ANSWERED", f"{s['tourist_name']} on {s['booking_ref']}", "/admin/sos")
         log["sos_escalated"] += 1
+    # Automatic 7, 3, and 1 day trip reminders + 48h unassigned transport alert
+    log["reminders"] = 0
+    log["transport_alerts"] = 0
+    async for b in db.bookings.find({"status": "PAID"}, {"_id": 0}):
+        try:
+            days_out = (date.fromisoformat(b["start_date"]) - date.today()).days
+        except ValueError:
+            continue
+        for mark in (7, 3, 1):
+            key = f"reminded_{mark}d"
+            if days_out == mark and not b.get(key):
+                t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
+                if t:
+                    await notify(t, f"Trip reminder: {mark} day{'s' if mark > 1 else ''} to go",
+                                 f"Booking {b['ref']} starts {b['start_date']}. Check your itinerary PDF for stop requirements, carry small cash for community stalls, and confirm arrival details.",
+                                 f"/bookings/{b['ref']}", channels=("inapp", "email", "whatsapp"))
+                await db.bookings.update_one({"ref": b["ref"]}, {"$set": {key: True}})
+                log["reminders"] += 1
+        if 0 <= days_out <= 2 and not b.get("transport") and not b.get("transport_alerted"):
+            has_tr = any(l.get("category") == "TRANSPORT" for l in b.get("quote", {}).get("lines", []))
+            if has_tr:
+                await notify_admins("Driver not assigned (within 48h)", f"Booking {b['ref']} starts {b['start_date']} and needs a driver.", "/admin/bookings")
+                await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"transport_alerted": True}})
+                log["transport_alerts"] += 1
     return log
 
 

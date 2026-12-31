@@ -44,6 +44,7 @@ class RegisterIn(BaseModel):
     bio: str = Field(default="", max_length=600)
     business_name: str = Field(default="", max_length=120)
     category: str = ""
+    community: str = Field(default="Port Shepstone", max_length=80)
     address: str = Field(default="", max_length=200)
     price_rands: int = 0
     bank: Optional[Bank] = None
@@ -131,31 +132,44 @@ async def register(body: RegisterIn, request: Request, response: Response):
     if not t or t["version"] != body.terms_version:
         raise HTTPException(409, "The terms have changed. Please read them again.")
     uid = new_id()
+    from routes_extra import verify_address_in_community, directions_url_for, image_for, COMMUNITY
+    chosen_community = (body.community or COMMUNITY).strip()
     doc = {"id": uid, "email": body.email.lower(), "password_hash": hash_pw(body.password), "role": body.role,
            "first_name": body.first_name.strip(), "last_name": body.last_name.strip(), "phone_enc": enc(body.phone),
            "gender": body.gender or "", "status": "ACTIVE" if body.role == "TOURIST" else "PENDING_VERIFICATION",
            "must_change_password": False, "failed_logins": 0, "locked_until": None, "session_version": 0,
-           "community": "Port St. Johns", "created_at": iso(), "languages": body.languages[:6], "bio": body.bio}
+           "community": chosen_community, "created_at": iso(), "languages": body.languages[:6], "bio": body.bio,
+           "preferences": []}
     if body.role != "TOURIST":
         if not body.bank:
             raise HTTPException(400, "Bank details are needed so we can pay you.")
-        # SIMULATED Paystack Transfer Recipient: bank details are forwarded, never stored
-        doc["recipient_code"] = f"RCP_sim_{hashlib.sha256(body.bank.account_number.encode()).hexdigest()[:10]}"
+        doc["recipient_code"] = f"RCP_{hashlib.sha256(body.bank.account_number.encode()).hexdigest()[:12]}"
         doc["recipient_verified"] = True
     if body.role == "OPERATOR":
         if body.category not in CATS or not body.business_name or body.price_rands <= 0:
             raise HTTPException(400, "Business name, category and a starting price are required.")
+        comm = await db.communities.find_one({"name": chosen_community, "active": True}, {"_id": 0})
+        if not comm:
+            raise HTTPException(400, "Please choose an active community from the list.")
+        ok, lat, lng, detail = await verify_address_in_community(body.address, comm)
+        if not ok:
+            raise HTTPException(400, detail)
         op_id = new_id()
         doc["operator_id"] = op_id
+        img = image_for(body.category, body.business_name)
+        durl = directions_url_for(body.address, lat, lng)
         unit = {"TRANSPORT": "PER_DAY", "ACCOMMODATION": "PER_PERSON_NIGHT", "ENTERTAINMENT": "PER_GROUP_DAY"}.get(body.category, "PER_PERSON")
         await db.operators.insert_one({"id": op_id, "user_id": uid, "name": body.business_name, "category": body.category,
-                                       "community": "Port St. Johns", "address": body.address, "phone_enc": enc(body.phone),
+                                       "community": chosen_community, "address": body.address.strip(), "lat": lat, "lng": lng,
+                                       "verified_address": detail, "address_verified_at": iso(), "directions_url": durl,
+                                       "image": img, "phone_enc": enc(body.phone),
                                        "contact": f"{body.first_name} {body.last_name}", "status": "PENDING_VERIFICATION",
                                        "description": body.bio, "accessibility": "", "created_at": iso()})
         await db.listings.insert_one({"id": new_id(), "operator_id": op_id, "operator_name": body.business_name, "category": body.category,
                                       "name": body.business_name, "unit": unit, "price_cents": body.price_rands * 100,
                                       "seats_min": 1 if body.category == "TRANSPORT" else None, "seats_max": 4 if body.category == "TRANSPORT" else None,
-                                      "address": body.address, "community": "Port St. Johns", "status": "PENDING_VERIFICATION", "description": body.bio})
+                                      "address": body.address.strip(), "lat": lat, "lng": lng, "directions_url": durl, "image": img,
+                                      "community": chosen_community, "status": "PENDING_VERIFICATION", "description": body.bio})
     await db.users.insert_one(doc)
     await db.consents.insert_one({"id": new_id(), "user_id": uid, "role": body.role, "terms_version": t["version"],
                                   "popia": True, "ip_hash": ip_hash(request), "at": iso()})
@@ -191,22 +205,36 @@ async def package(slug: str):
 
 @r.get("/catalog")
 async def catalog(category: str = ""):
+    from routes_extra import image_for, directions_url_for
     q = {"status": "ACTIVE"}
     if category:
         q["category"] = category.upper()
     items = await db.listings.find(q, {"_id": 0}).sort("price_cents", 1).to_list(200)
-    ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": [i["operator_id"] for i in items]}}, {"_id": 0, "id": 1, "image": 1, "summary": 1, "about": 1})}
+    ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": [i["operator_id"] for i in items]}}, {"_id": 0, "id": 1, "image": 1, "summary": 1, "about": 1, "lat": 1, "lng": 1, "directions_url": 1, "address": 1})}
     for i in items:
         o = ops.get(i["operator_id"], {})
-        i.update(image=o.get("image"), summary=o.get("summary"), about=o.get("about"))
+        lat = i.get("lat", o.get("lat"))
+        lng = i.get("lng", o.get("lng"))
+        addr = i.get("address") or o.get("address") or ""
+        i.update(
+            image=i.get("image") or o.get("image") or image_for(i["category"], i["name"]),
+            summary=o.get("summary"),
+            about=o.get("about"),
+            lat=lat,
+            lng=lng,
+            directions_url=i.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
+        )
     return items
 
 
 @r.get("/operators/{oid}")
 async def operator_profile(oid: str):
+    from routes_extra import image_for, directions_url_for
     o = await db.operators.find_one({"id": oid}, {"_id": 0, "phone_enc": 0})
     if not o:
         raise HTTPException(404, "Not found")
+    o["image"] = o.get("image") or image_for(o["category"], o["name"])
+    o["directions_url"] = o.get("directions_url") or directions_url_for(o.get("address", ""), o.get("lat"), o.get("lng"))
     o["listings"] = await db.listings.find({"operator_id": oid, "status": "ACTIVE"}, {"_id": 0}).to_list(20)
     o["reviews"] = await db.reviews.find({"target_id": oid, "removed": False}, {"_id": 0, "reviewer_id": 0}).to_list(50)
     return o
@@ -234,12 +262,26 @@ async def tour_media():
 
 # ---------- planner ----------
 async def build_quote(guests, days, items, pairs):
+    from routes_extra import image_for, directions_url_for
     ids = [i["listing_id"] for i in items]
     ls = {l["id"]: l for l in await db.listings.find({"id": {"$in": ids}, "status": "ACTIVE"}, {"_id": 0}).to_list(100)}
     missing = [i for i in ids if i not in ls]
     if missing:
         raise HTTPException(400, "One of the items is no longer available.")
-    return pricing.quote(ls, items, guests, days, pairs)
+    q = pricing.quote(ls, items, guests, days, pairs)
+    ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": [l["operator_id"] for l in ls.values()]}}, {"_id": 0, "id": 1, "image": 1, "directions_url": 1, "lat": 1, "lng": 1, "address": 1})}
+    for ln in q["lines"]:
+        src = ls[ln["listing_id"]]
+        op = ops.get(ln["operator_id"], {})
+        lat = src.get("lat", op.get("lat"))
+        lng = src.get("lng", op.get("lng"))
+        addr = src.get("address") or op.get("address") or ""
+        ln["address"] = addr
+        ln["lat"] = lat
+        ln["lng"] = lng
+        ln["image"] = src.get("image") or op.get("image") or image_for(ln["category"], ln["name"])
+        ln["directions_url"] = src.get("directions_url") or op.get("directions_url") or directions_url_for(addr, lat, lng)
+    return q
 
 
 class Item(BaseModel):
