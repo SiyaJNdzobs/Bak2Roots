@@ -189,7 +189,7 @@ def _get_retry(url, deadline, timeout, direct=False):
 def run_fal(endpoint, payload, timeout_s=900):
     direct = bool(_fal_direct_key())
     if not direct and not (os.environ.get("EMERGENT_LLM_KEY") or "").strip():
-        raise MediaError("AI media generation is not configured. Upload a video file directly or set FAL_KEY.")
+        raise MediaError("AI media generation is currently unavailable. Please upload a video or image file directly.")
     if direct:
         r = requests.post(f"https://queue.fal.run/{endpoint}", headers=_fal_headers(direct=True), json=payload, timeout=60)
     else:
@@ -246,12 +246,12 @@ async def transcribe(data, filename):
         try:
             from emergentintegrations.llm.openai import OpenAISpeechToText
         except ImportError:
-            raise MediaError("Voice transcription is not configured. Set OPENAI_API_KEY to enable it.")
+            raise MediaError("Voice notes are currently unavailable. Please type your message instead.")
         f = io.BytesIO(data)
         f.name = filename
         res = await OpenAISpeechToText(api_key=_llm_key()).transcribe(file=f, model="whisper-1", response_format="json")
         return res.text
-    raise MediaError("Voice notes are not configured yet. Please type your message instead.")
+    raise MediaError("Voice notes are currently unavailable. Please type your message instead.")
 
 
 async def speak(text):
@@ -270,9 +270,9 @@ async def speak(text):
         try:
             from emergentintegrations.llm.openai import OpenAITextToSpeech
         except ImportError:
-            raise MediaError("Audio playback is not configured. Set OPENAI_API_KEY to enable it.")
+            raise MediaError("Audio playback is currently unavailable.")
         return await OpenAITextToSpeech(api_key=_llm_key()).generate_speech(text=text, model="tts-1", voice="coral")
-    raise MediaError("Audio playback is not configured yet.")
+    raise MediaError("Audio playback is currently unavailable.")
 
 
 async def translate_texts(lang_name, texts):
@@ -299,11 +299,11 @@ async def translate_texts(lang_name, texts):
         try:
             from emergentintegrations.llm.chat import LlmChat, UserMessage
         except ImportError:
-            raise MediaError("Translation is not configured. Set OPENAI_API_KEY to enable it.")
+            raise MediaError("Translation is currently unavailable.")
         chat = LlmChat(api_key=_llm_key(), session_id="tr-batch", system_message=system_prompt).with_model("openai", "gpt-5.4")
         raw = await chat.send_message(UserMessage(text=payload_text))
     else:
-        raise MediaError("Translation is not configured yet.")
+        raise MediaError("Translation is currently unavailable.")
     out = json.loads(raw[raw.index("["): raw.rindex("]") + 1])
     if len(out) != len(texts):
         raise MediaError("Translation returned an unexpected response.")

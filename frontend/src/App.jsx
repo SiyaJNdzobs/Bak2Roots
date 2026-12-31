@@ -43,7 +43,7 @@ function Shell({ children }) {
       </div></header>
       <main>{children}</main>
       <footer className="footer"><div className="wrap grid3">
-        <div><b>Bak2Roots</b><br />Community travel on the Weskus. One booking, one payment, one crew.</div>
+        <div><b>Bak2Roots</b><br />Community travel in South Africa. One booking, one payment, one crew.</div>
         <div>Emergency: Police 10111. Ambulance 10177.<br /><Link to="/offline">Offline emergency page</Link></div>
         <div><Link to="/terms/tourist">Terms</Link> &nbsp; <Link to="/privacy">POPIA notice</Link> &nbsp; <Link to="/reviews">Reviews</Link></div>
       </div></footer>

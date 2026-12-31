@@ -57,7 +57,7 @@ export function Login() {
         {err && <div className="err" data-testid="login-error">{err}</div>}
         <p><button className="btn" disabled={busy} data-testid="login-submit-btn">{busy ? 'Checking' : 'Log in'}</button></p>
       </form>
-      <p className="muted">Forgot your password? Email the compliance officer to reset it. New here? <Link to="/signup">Create an account</Link></p>
+      <p className="muted">Forgot your password? Contact support to reset it. New here? <Link to="/signup">Create an account</Link></p>
     </section></div>
   );
 }
@@ -91,7 +91,7 @@ function Tier2GroupQr({ community = 'Port Shepstone' }) {
           </div>
         </div>
       ) : (
-        <p className="muted" style={{ marginBottom: 0 }}>The QR code for {cname} Informal Operators will appear here as soon as the WhatsApp group invite link is saved in Admin → Communities.</p>
+        <p className="muted" style={{ marginBottom: 0 }}>Invite QR code coming soon. Ask your community coordinator for the current {cname} Informal Operators group link.</p>
       )}
     </div>
   );
@@ -145,7 +145,7 @@ function SignupForm({ role }) {
         <label>Gender (optional)<select value={f.gender} onChange={s('gender')} data-testid="signup-gender"><option value="">Prefer not to say</option><option>Female</option><option>Male</option><option>Other</option></select></label>
         {role === 'GUIDE' && <Field label="Languages you guide in, separated by commas" value={f.languages} onChange={s('languages')} placeholder="English, Afrikaans, isiXhosa" testid="signup-languages" />}
         {role === 'OPERATOR' && <>
-          <Field label="Business name" required value={f.business_name} onChange={s('business_name')} placeholder="Lagoon Breeze Guesthouse" testid="signup-business-name" />
+          <Field label="Business name" required value={f.business_name} onChange={s('business_name')} placeholder="South Coast Heritage Guesthouse" testid="signup-business-name" />
           <label>Community (verified against Google Maps)<select value={f.community} onChange={s('community')} data-testid="signup-community">
             {(communities?.length ? communities : [{ id: 'ps', name: 'Port Shepstone', province: 'KwaZulu-Natal' }]).map((c) => <option key={c.id} value={c.name}>{c.name} ({c.province})</option>)}
           </select></label>
@@ -186,7 +186,7 @@ export function ChangePassword() {
     if (f.new !== f.confirm) return setErr('The new passwords do not match.');
     try { const d = await api('/auth/change-password', { method: 'POST', body: { current: f.current, new: f.new } }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); }
   };
-  return <div className="wrap fade"><section style={{ maxWidth: 460 }}><h1 style={{ fontSize: '2.6rem' }}>Set your own password</h1><p className="muted">You signed in with a default or temporary password. Choose a new one to continue.</p>
+  return <div className="wrap fade"><section style={{ maxWidth: 460 }}><h1 style={{ fontSize: '2.6rem' }}>Set your own password</h1><p className="muted">Please choose a new personal password to continue.</p>
     <form onSubmit={submit}><Field label="Current password" type="password" required value={f.current} onChange={(e) => setF({ ...f, current: e.target.value })} testid="cp-current" />
       <Field label="New password" type="password" required value={f.new} onChange={(e) => setF({ ...f, new: e.target.value })} testid="cp-new" autoComplete="new-password" />
       <Field label="Repeat new password" type="password" required value={f.confirm} onChange={(e) => setF({ ...f, confirm: e.target.value })} testid="cp-confirm" autoComplete="new-password" />

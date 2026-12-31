@@ -84,7 +84,7 @@ async def seed():
         for i, (f, l, g, ph, login) in enumerate(people):
             u = user_doc(f, l, f"{login}@{DOMAIN}", role_name, pw[role_name], phone=ph, gender=g,
                          languages=["English", "Afrikaans", "isiXhosa"][: 2 + i % 2] if role_name == "GUIDE" else [],
-                         bio=f"West Coast local with {3 + i} years of community tourism experience.",
+                         bio=f"Port Shepstone local with {3 + i} years of community tourism experience.",
                          recipient_code=f"RCP_sim_{new_id()[:10]}", recipient_verified=True)
             await db.users.insert_one(u)
             await seed_docs(u, expiring=(i == 4))
@@ -129,7 +129,7 @@ async def seed():
          "image": "https://images.unsplash.com/photo-1716899976949-ee2eb4a0d4d1?w=1600&q=80", "featured": True}])
     t = user_doc("Demo", "Tourist", f"tourist@{DOMAIN}", "TOURIST", pw["TOURIST"], phone="+27 60 000 0111", gender="")
     await db.users.insert_one(t)
-    await db.settings.update_one({"key": "tour_video"}, {"$setOnInsert": {"key": "tour_video", "kind": "placeholder", "url": "", "caption": "Aerial view along the Weskus, from Langebaan lagoon to Paternoster."}}, upsert=True)
+    await db.settings.update_one({"key": "tour_video"}, {"$setOnInsert": {"key": "tour_video", "kind": "placeholder", "url": "", "caption": "Aerial view of Port Shepstone and the South Coast."}}, upsert=True)
     await db.settings.insert_one({"key": "seeded", "at": iso()})
 
 
@@ -148,7 +148,7 @@ DESC = {"TRANSPORT": "Dedicated vehicle and driver for your whole trip. Licensed
         "ADVENTURE": "Guided activity with safety briefing and all equipment included.",
         "CULTURAL": "A full-day route led by community knowledge keepers.",
         "ENTERTAINMENT": "Live performance and storytelling for your group for one full day.",
-        "DINING": "A sit-down meal of local West Coast food.",
+        "DINING": "A sit-down meal of local South Coast cuisine.",
         "NIGHTLIFE": "A safe evening out. Your security officer stays with the group."}
 ACCESS = {"TRANSPORT": "Step assist on request.", "ACCOMMODATION": "Ground-floor room available.", "ADVENTURE": "Moderate fitness needed.",
           "CULTURAL": "Mostly flat walking.", "ENTERTAINMENT": "Seated venue.", "DINING": "Wheelchair accessible.", "NIGHTLIFE": "Wheelchair accessible."}

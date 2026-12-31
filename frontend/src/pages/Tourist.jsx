@@ -181,7 +181,7 @@ export function PaySim() {
         {method === 'CARD' && (
           <div className="pay-card">
             <div className="pay-brand">Visa  •  Mastercard  •  Amex</div>
-            <Field label="Cardholder name" value={card.holder} onChange={(e) => setCard({ ...card, holder: e.target.value })} placeholder="Sbani Bani" autoComplete="cc-name" testid="card-holder" />
+            <Field label="Cardholder name" value={card.holder} onChange={(e) => setCard({ ...card, holder: e.target.value })} placeholder="Name on card" autoComplete="cc-name" testid="card-holder" />
             <Field label="Card number" value={card.number} onChange={(e) => setCard({ ...card, number: formatCard(e.target.value) })} placeholder="4532 0150 9231 4418" inputMode="numeric" autoComplete="cc-number" testid="card-number" />
             <div className="grid2">
               <Field label="Expiry (MM/YY)" value={card.expiry} onChange={(e) => setCard({ ...card, expiry: formatExpiry(e.target.value) })} placeholder="08/29" inputMode="numeric" autoComplete="cc-exp" testid="card-expiry" />

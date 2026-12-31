@@ -17,7 +17,7 @@ export function VideoSlot({ testid = 'tour-video-slot' }) {
     <div className="video-slot" data-testid={testid}>
       {m?.kind === 'video' ? <video src={fileUrl(m.url.replace('/api', ''))} autoPlay muted loop playsInline controls /> :
         <div className="drone" style={{ backgroundImage: `url(${DRONE_IMG})` }} />}
-      <div className="cap">{m?.kind === 'video' ? m.caption : 'Aerial placeholder. The community film is uploaded by an admin and fills this frame (16:9, MP4).'}</div>
+      <div className="cap">{m?.kind === 'video' ? m.caption : 'Port Shepstone & South Coast — community showcase.'}</div>
     </div>
   );
 }
@@ -44,7 +44,7 @@ export function Home() {
     <div className="wrap fade">
       <div className="hero">
         <div>
-          <div className="kicker">Port Shepstone pilot, Weskus routes</div>
+          <div className="kicker">Port Shepstone, South Coast</div>
           <h1>A whole community, booked as one trip.</h1>
           <p className="lead">Stay with local hosts, eat at their tables, walk with their guides. One booking, one payment, one dedicated driver, and a verified guide and security officer with you throughout.</p>
           <p><Link className="btn" to="/plan" data-testid="start-planning-btn">Start planning</Link> &nbsp; <Link className="btn ghost" to="/catalog" data-testid="browse-catalog-btn">Browse the catalog</Link></p>
@@ -128,8 +128,8 @@ export function Catalog() {
 }
 
 export function Tour() {
-  return <div className="wrap fade"><section><div className="kicker">Virtual community tour</div><h1 style={{ fontSize: '3rem' }}>See the Weskus before you go</h1>
-    <VideoSlot testid="tour-page-video" /><p style={{ marginTop: 12 }}><ListenButton text="Welcome to the Weskus. From the Langebaan lagoon to the white fishing cottages of Paternoster, the Cape Columbine lighthouse, the farms of Hopefield and the caves of Elands Bay, this is a community you can book as one trip." testid="tour-listen-btn" /></p><p className="muted" style={{ marginTop: 16 }}>Captions: Langebaan lagoon, Paternoster fishing cottages, the Cape Columbine lighthouse, Hopefield farms and the Elands Bay caves.</p>
+  return <div className="wrap fade"><section><div className="kicker">Virtual community tour</div><h1 style={{ fontSize: '3rem' }}>See Port Shepstone before you go</h1>
+    <VideoSlot testid="tour-page-video" /><p style={{ marginTop: 12 }}><ListenButton text="Welcome to Port Shepstone on South Africa's South Coast. From the uMzimkhulu River mouth to scenic beaches, river gorges, local kitchens and community cultural experiences, this is a whole community you can book as one trip." testid="tour-listen-btn" /></p><p className="muted" style={{ marginTop: 16 }}>Highlights: uMzimkhulu River mouth, South Coast beaches, heritage routes, local kitchens and community-led experiences.</p>
     <Link className="btn" to="/plan">Start planning</Link></section></div>;
 }
 
@@ -165,5 +165,5 @@ export function Terms({ popia }) {
   return <div className="wrap fade"><section style={{ maxWidth: 760 }}><div className="kicker">{popia ? 'POPIA notice' : `Terms for ${role}`}{t && `, version ${t.version}`}</div>
     <h1 style={{ fontSize: '2.6rem' }}>{popia ? 'How we look after your information' : 'Terms and conditions'}</h1>
     <p>{t?.body}</p>
-    {popia && <p>We store passwords only as Argon2id hashes. Phone numbers and addresses are encrypted at rest. Documents sit in a private store that only you and admins can open, and every admin view is logged. SOS location data is deleted after 30 days. Accounts are never deleted so that history stays correct, but you can ask for anonymisation from your profile.</p>}</section></div>;
+    {popia && <p>We protect passwords using modern cryptographic hashing and encrypt personal phone numbers at rest. Verification documents are stored privately so only you and authorised reviewers can open them, and every review is logged. Safety location data is deleted after 30 days. Transaction records are retained for accountability, and you can request anonymisation at any time from your profile.</p>}</section></div>;
 }

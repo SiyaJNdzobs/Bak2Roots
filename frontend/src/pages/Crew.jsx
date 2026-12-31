@@ -44,7 +44,7 @@ export function CrewHome() {
       </p>
       <div className="card"><h3>Drop this gig</h3><p className="muted">At least 24 hours before arrival. Your replacement has 6 hours to confirm.</p>
         <label>Replacement<select value={drop.replacement_id} onChange={(e) => setDrop({ ...drop, replacement_id: e.target.value })} data-testid="drop-replacement-select"><option value="">Choose</option>{reps?.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}</select></label>
-        <Field label="Reason (admins only)" value={drop.reason} onChange={(e) => setDrop({ ...drop, reason: e.target.value })} testid="drop-reason" />
+        <Field label="Reason for dropping" value={drop.reason} onChange={(e) => setDrop({ ...drop, reason: e.target.value })} testid="drop-reason" />
         <button className="btn small ghost" onClick={() => act(() => api(`/crew/gigs/${gig.gig.id}/drop`, { method: 'POST', body: drop }), 'Drop requested.')} data-testid="drop-request-btn">Request drop</button></div></div>
       <aside className="summary"><div className="kicker">Contacts</div><div className="row"><span>Tourist {gig.tourist.name}</span><a href={`https://wa.me/${gig.tourist.phone.replace(/\D/g, '')}`} data-testid="contact-tourist-btn">WhatsApp</a></div>
         {gig.partners.map((p, i) => <div className="row" key={i}><span>{p.kind.toLowerCase()} {p.name}</span><a href={`tel:${p.phone}`}>Call</a></div>)}

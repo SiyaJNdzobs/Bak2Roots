@@ -539,7 +539,7 @@ async def _run_generation(tid, body, u):
         path, ctype = await asyncio.to_thread(fn, body.prompt)
         url = await register_public(path, ctype)
         if body.kind == "video":
-            await set_tour_video(url, body.caption or "Aerial view along the Weskus.", u)
+            await set_tour_video(url, body.caption or "Aerial view of Port Shepstone and the South Coast.", u)
         else:
             await db.packages.update_one({"slug": body.package_slug}, {"$set": {"image": url}})
             await audit(u, "PACKAGE_IMAGE_GENERATED", body.package_slug)

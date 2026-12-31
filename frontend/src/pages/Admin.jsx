@@ -21,7 +21,7 @@ function Overview() {
     ['Open gigs', o.open_gigs], ['Documents to verify', o.pending_docs], ['Accounts pending', o.pending_users], ['Unanswered SOS', o.open_sos], ['Failed transfers', o.failed_transfers], ['Open POPIA requests', o.open_popia], ['Price requests', o.price_requests]];
   return <><h2>Overview</h2><div className="grid3">{s.map(([l, v]) => <div className="stat" key={l} data-testid={`stat-${l.toLowerCase().replace(/ /g, '-')}`}><span className="muted">{l}</span><b>{v}</b></div>)}</div>
     <p className="muted" style={{ marginTop: 16 }}>People: {Object.entries(o.people).map(([k, v]) => `${k.toLowerCase()} ${v}`).join(', ')}</p>
-    <div className="card tint" style={{ marginTop: 20 }}><b>Scheduled jobs</b><p className="muted">Payouts, trip completion, document expiry, SOS escalation and GPS purge. In production a scheduler calls this every 15 minutes.</p>
+    <div className="card tint" style={{ marginTop: 20 }}><b>Automated operations</b><p className="muted">Payouts, trip completion, reminders, document expiry checks, safety escalations and location clean-up run every 15 minutes.</p>
       <button className="btn" onClick={() => act(() => api('/admin/jobs/run', { method: 'POST' }))} data-testid="run-jobs-btn">Run jobs now</button>{msg && <div className="okmsg mono" data-testid="jobs-result">{msg}</div>}</div></>;
 }
 
@@ -63,19 +63,19 @@ function ListViewInner({ what, title, cols, actions }) {
 function Media() {
   const [m, load] = useData('/media/tour'); const [msg, act] = useAct(load);
   const up = (e) => { e.preventDefault(); const fd = new FormData(); fd.append('file', e.target.file.files[0]); fd.append('caption', e.target.caption.value); act(() => api('/admin/media/tour', { method: 'POST', form: fd }), 'Video replaced on the home and tour pages.'); };
-  return <><h2>Community tour video</h2><p>Current: {m?.kind === 'video' ? `uploaded video, ${m.updated_at && fmt(m.updated_at)}` : 'aerial placeholder'}. The video can be replaced at any time but never removed, so the frame is never empty.</p>
+  return <><h2>Community tour video</h2><p>Current: {m?.kind === 'video' ? `uploaded video, ${m.updated_at && fmt(m.updated_at)}` : 'default aerial view'}. Replace anytime to update the home and virtual tour showcase.</p>
     <form onSubmit={up} className="card" style={{ maxWidth: 520 }}><label>Video file (MP4 or WebM, 16:9, under 200 MB)<input name="file" type="file" accept="video/mp4,video/webm" required data-testid="video-file-input" /></label>
       <label>Caption<input name="caption" defaultValue={m?.caption} data-testid="video-caption-input" /></label><p><button className="btn" data-testid="replace-video-btn">Replace video</button></p></form>{msg && <div className="okmsg">{msg}</div>}<Generate /></>;
 }
 
 function Generate() {
   const [pk] = useData('/packages'); const [task, setTask] = useState(null); const [err, setErr] = useState('');
-  const [v, setV] = useState('Realistic slow aerial drone shot gliding over the white fishermen cottages of Paternoster on the South African West Coast at golden hour, Atlantic waves on granite boulders, fishing boats on the beach, natural colours, documentary style');
-  const [img, setImg] = useState({ slug: '', prompt: 'Natural documentary photograph of the Langebaan lagoon on the South African West Coast, calm turquoise water, low fynbos dunes, a small guesthouse deck, soft daylight, no people' });
+  const [v, setV] = useState('Realistic slow aerial drone shot gliding over the coastline and river mouth of Port Shepstone on the South Coast of South Africa at golden hour, turquoise ocean waves, lush coastal hills, natural colours, documentary style');
+  const [img, setImg] = useState({ slug: '', prompt: 'Natural documentary photograph of a coastal guesthouse overlooking the Indian Ocean in Port Shepstone, South Africa, warm daylight, lush greenery, welcoming stoep' });
   const run = async (body) => { setErr(''); try { const { id } = await api('/admin/generate', { method: 'POST', body }); setTask({ id, status: 'RUNNING' });
     const t = setInterval(async () => { const s = await api(`/admin/generate/${id}`); setTask(s); if (s.status !== 'RUNNING') clearInterval(t); }, 5000); } catch (x) { setErr(x.message); } };
-  return <div className="card" style={{ marginTop: 28 }}><h3>Generate with AI (fal.ai through your Universal Key)</h3>
-    <p className="muted">A 10 second aerial video (Kling v3 Pro) replaces the tour video. A photo (Nano Banana Pro) replaces a package cover. Video takes a few minutes.</p>
+  return <div className="card" style={{ marginTop: 28 }}><h3>Generate media with AI</h3>
+    <p className="muted">Create a 10-second aerial video for the community showcase or a fresh cover photo for a featured package.</p>
     <Field label="Video description" type="textarea" value={v} onChange={(e) => setV(e.target.value)} testid="gen-video-prompt" />
     <p><button className="btn small" disabled={task?.status === 'RUNNING'} onClick={() => run({ kind: 'video', prompt: v })} data-testid="gen-video-btn">Generate aerial video</button></p>
     <label>Package<select value={img.slug} onChange={(e) => setImg({ ...img, slug: e.target.value })} data-testid="gen-image-package"><option value="">Choose</option>{pk?.map((p) => <option key={p.slug} value={p.slug}>{p.title}</option>)}</select></label>
