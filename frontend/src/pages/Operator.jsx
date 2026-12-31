@@ -16,7 +16,7 @@ export function OperatorHome() {
   const tabs = [['bookings', 'Bookings'], ['listings', 'Listings'], ...(isT ? [['fleet', 'Fleet and drivers']] : []), ...(isA ? [['availability', 'Availability']] : []), ['earnings', 'Earnings'], ['reviews', 'Reviews']];
   return <div className="wrap fade"><section>
     <div className="kicker">{catName(h.operator.category)}</div><h1 style={{ fontSize: '2.8rem' }}>{h.operator.name}</h1>
-    <div className="tabs">{tabs.map(([k, l]) => <Link key={k} to={`/operator?t=${k}`} className={`btn small ${t === k ? '' : 'ghost'}`} style={{ border: 0 }} data-testid={`op-tab-${k}`}>{l}</Link>)}</div>
+    <div className="tabs">{tabs.map(([k, l]) => <Link key={k} to={`/operator?t=${k}`} className={`btn small ${t === k ? '' : 'ghost'}`} style={{ border: 0 }} data-testid={`op-tab-${k}`}>{l}</Link>)}<Link to="/pending" className="btn small ghost" style={{ border: 0 }} data-testid="op-tab-docs">Documents</Link></div>
     {msg && <div className="okmsg" data-testid="op-msg">{msg}</div>}
     {t === 'bookings' && <div className="list" data-testid="op-bookings">{h.bookings.map((b) => <div className="row" key={b.ref}><div><b className="mono">{b.ref}</b> <span className="tag">{b.status}</span> {b.start_date} to {b.end_date}, {b.guests} guests<br />
       <span className="muted">{b.lines.map((l) => `${l.label}, you receive ${R(l.operator_payout_cents)}`).join('. ')}. Guests: {b.guest_names.join(', ')}</span>

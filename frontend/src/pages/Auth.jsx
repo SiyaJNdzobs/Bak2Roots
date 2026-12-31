@@ -124,12 +124,22 @@ function defaultBaselineMonths() {
   return out;
 }
 
+const ROLE_DOCS = {
+  GUIDE: ['ID_COPY', 'POLICE_CLEARANCE', 'GUIDE_REGISTRATION', 'FIRST_AID', 'PROOF_OF_ADDRESS'],
+  SECURITY: ['ID_COPY', 'POLICE_CLEARANCE', 'PSIRA_CERTIFICATE', 'FIRST_AID', 'PROOF_OF_ADDRESS'],
+  OPERATOR: ['BUSINESS_REGISTRATION', 'TAX_CLEARANCE', 'PUBLIC_LIABILITY', 'PROOF_OF_ADDRESS'],
+};
+const NO_EXPIRY_DOCS = new Set(['ID_COPY', 'PROOF_OF_ADDRESS', 'BUSINESS_REGISTRATION']);
+const docLabel = (t) => t.replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\bId\b/g, 'ID').replace(/\bPsira\b/g, 'PSIRA');
+
 function SignupForm({ role }) {
   const [terms] = useData(`/terms/${role}`, [role]);
   const [communities] = useData('/communities');
   const [f, setF] = useState({ first_name: '', last_name: '', email: '', phone: '', password: '', gender: '', languages: 'English', bio: '', business_name: '', category: 'ACCOMMODATION', community: 'Port Shepstone', address: '', price_rands: '',
     bank_name: '', account_number: '', account_name: '', accept_terms: false, popia_consent: false });
   const [baseline, setBaseline] = useState(defaultBaselineMonths);
+  const [docFiles, setDocFiles] = useState({});
+  const [docExpiries, setDocExpiries] = useState({});
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [addrCheck, setAddrCheck] = useState(null); const [checking, setChecking] = useState(false); const { setUser } = useAuth(); const nav = useNavigate();
   const s = (k) => (e) => { setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }); if (k === 'address' || k === 'community') setAddrCheck(null); };
   const setBase = (idx, k, val) => setBaseline((prev) => prev.map((row, i) => (i === idx ? { ...row, [k]: val } : row)));
@@ -156,7 +166,21 @@ function SignupForm({ role }) {
         foot_traffic: m.foot_traffic === '' ? null : Math.max(0, Math.round(Number(m.foot_traffic))),
       })) : [],
       bank: provider ? { bank_name: f.bank_name, account_number: f.account_number, account_name: f.account_name } : null };
-    try { const d = await api('/auth/register', { method: 'POST', body }); setUser(d.user); nav(homeFor(d.user)); } catch (x) { setErr(x.message); } finally { setBusy(false); }
+    try {
+      const d = await api('/auth/register', { method: 'POST', body });
+      setUser(d.user);
+      if (provider) {
+        const chosen = Object.entries(docFiles).filter(([, file]) => !!file);
+        for (const [docType, file] of chosen) {
+          const fd = new FormData();
+          fd.append('doc_type', docType);
+          fd.append('expires_at', docExpiries[docType] || '');
+          fd.append('file', file);
+          try { await api('/documents', { method: 'POST', form: fd }); } catch { /* User can re-upload on /pending */ }
+        }
+      }
+      nav(homeFor(d.user));
+    } catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   return (
     <div className="wrap fade"><section className="split">
@@ -222,6 +246,33 @@ function SignupForm({ role }) {
           </div>
         </>}
         {provider && <><Field label="Short bio" type="textarea" value={f.bio} onChange={s('bio')} placeholder="Tell travellers about yourself" testid="signup-bio" />
+          <div className="card tint" style={{ marginTop: 22, marginBottom: 18 }} data-testid="signup-docs-section">
+            <div className="kicker">Verification Documents</div>
+            <h3 style={{ marginTop: 4, marginBottom: 6 }}>Upload your required documents</h3>
+            <p className="muted" style={{ fontSize: '.85rem', marginTop: 0 }}>
+              Attach PDF, JPG or PNG copies (under 10 MB each) now so an admin can verify your account faster, or finish uploading on the next screen.
+            </p>
+            <div className="list">
+              {(ROLE_DOCS[role] || []).map((dt) => (
+                <div className="row" key={dt} style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <b>{docLabel(dt)}</b>
+                    {docFiles[dt] && <span className="tag ok">{docFiles[dt].name}</span>}
+                  </div>
+                  <div className="grid2" style={{ gap: 10 }}>
+                    <label style={{ fontSize: '.82rem' }}>File (PDF, JPG, PNG)
+                      <input type="file" accept=".pdf,.jpg,.jpeg,.png" data-testid={`signup-doc-${dt.toLowerCase()}`} onChange={(e) => setDocFiles((prev) => ({ ...prev, [dt]: e.target.files?.[0] || null }))} />
+                    </label>
+                    {!NO_EXPIRY_DOCS.has(dt) && (
+                      <label style={{ fontSize: '.82rem' }}>Expiry date (optional)
+                        <input type="date" value={docExpiries[dt] || ''} onChange={(e) => setDocExpiries((prev) => ({ ...prev, [dt]: e.target.value }))} />
+                      </label>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
           <h3 style={{ marginTop: 26 }}>Payout account</h3><p className="muted">Sent straight to Paystack to create your payout recipient. Bak2Roots never stores bank details.</p>
           <Field label="Bank" required value={f.bank_name} onChange={s('bank_name')} placeholder="Capitec" testid="signup-bank-name" />
           <div className="grid2"><Field label="Account number" required value={f.account_number} onChange={s('account_number')} placeholder="Digits only" testid="signup-account-number" />
@@ -255,21 +306,54 @@ export function ChangePassword() {
 }
 
 export function Pending() {
-  const { user } = useAuth(); const [d, load] = useData('/documents'); const [type, setType] = useState(''); const [exp, setExp] = useState(''); const [msg, setMsg] = useState('');
+  const { user } = useAuth(); const [d, load] = useData('/documents'); const [type, setType] = useState(''); const [exp, setExp] = useState(''); const [msg, setMsg] = useState(''); const [isErr, setIsErr] = useState(false); const [busy, setBusy] = useState(false);
   const upload = async (e) => {
-    e.preventDefault(); const fd = new FormData(); fd.append('doc_type', type || d.required[0]); fd.append('expires_at', exp); fd.append('file', e.target.file.files[0]);
-    try { await api('/documents', { method: 'POST', form: fd }); setMsg('Uploaded. An admin will review it.'); load(); } catch (x) { setMsg(x.message); }
+    e.preventDefault(); setMsg(''); setIsErr(false); setBusy(true);
+    const fd = new FormData();
+    const chosenType = type || d.missing?.[0] || d.required[0];
+    fd.append('doc_type', chosenType);
+    fd.append('expires_at', exp);
+    fd.append('file', e.target.file.files[0]);
+    try {
+      await api('/documents', { method: 'POST', form: fd });
+      setMsg(`${docLabel(chosenType)} uploaded. An admin will review it.`);
+      setExp('');
+      e.target.reset();
+      load();
+    } catch (x) {
+      setIsErr(true);
+      setMsg(x.message);
+    } finally {
+      setBusy(false);
+    }
   };
   if (!d) return <div className="wrap"><p>Loading</p></div>;
+  const activeType = type || d.missing?.[0] || d.required[0];
   return <div className="wrap fade"><section className="split"><div>
     <div className="kicker">Account status: {user.status.replace('_', ' ').toLowerCase()}</div><h1 style={{ fontSize: '2.6rem' }}>Your documents</h1>
-    {user.status !== 'ACTIVE' && <p>An admin checks every document remotely. When all are approved your account becomes active and you are notified.</p>}
-    <div className="list">{d.documents.filter((x) => x.status !== 'SUPERSEDED').map((x) => <div className="row" key={x.id} data-testid="doc-row"><span>{x.doc_type.replace(/_/g, ' ').toLowerCase()}{x.expires_at && <span className="muted"> expires {x.expires_at.slice(0, 10)}</span>}{x.reason && <span className="muted"> ({x.reason})</span>}</span>
-      <span className={`tag ${x.status === 'APPROVED' ? 'ok' : x.status === 'PENDING' ? 'warn' : 'bad'}`}>{x.status}</span></div>)}
-      {d.missing.map((m) => <div className="row" key={m}><span>{m.replace(/_/g, ' ').toLowerCase()}</span><span className="tag bad">Missing</span></div>)}</div></div>
+    <p className="muted">{user.status !== 'ACTIVE' ? 'An admin checks every document remotely. When all are approved your account becomes active and you are notified.' : 'Your account is active. You can upload renewals or updated copies anytime below.'}</p>
+    <div className="list">{d.documents.filter((x) => x.status !== 'SUPERSEDED').map((x) => <div className="row" key={x.id} data-testid="doc-row">
+      <span>
+        <b>{docLabel(x.doc_type)}</b>
+        {x.filename && !x.demo && <span className="muted"> — {x.filename}</span>}
+        {x.expires_at && <span className="muted"> • expires {x.expires_at.slice(0, 10)}</span>}
+        {x.reason && <span className="muted"> ({x.reason})</span>}
+      </span>
+      <span style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+        {x.has_file && <a className="btn small ghost" href={fileUrl(`/documents/${x.id}/file`)} target="_blank" rel="noreferrer">View</a>}
+        <span className={`tag ${x.status === 'APPROVED' ? 'ok' : x.status === 'PENDING' ? 'warn' : 'bad'}`}>{x.status}</span>
+      </span>
+    </div>)}
+      {d.missing.map((m) => <div className="row" key={m}>
+        <span><b>{docLabel(m)}</b></span>
+        <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+          <button type="button" className="btn small ghost" onClick={() => setType(m)}>Select</button>
+          <span className="tag bad">Missing</span>
+        </span>
+      </div>)}</div></div>
     <form className="summary" onSubmit={upload}><h3>Upload or renew</h3>
-      <label>Document<select value={type} onChange={(e) => setType(e.target.value)} data-testid="doc-type-select">{d.required.map((r) => <option key={r} value={r}>{r.replace(/_/g, ' ').toLowerCase()}</option>)}</select></label>
+      <label>Document<select value={activeType} onChange={(e) => setType(e.target.value)} data-testid="doc-type-select">{d.required.map((r) => <option key={r} value={r}>{docLabel(r)}</option>)}</select></label>
       <Field label="Expiry date (if it has one)" type="date" value={exp} onChange={(e) => setExp(e.target.value)} testid="doc-expiry-input" />
       <label>File (PDF, JPG or PNG, under 10 MB)<input name="file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-testid="doc-file-input" /></label>
-      {msg && <div className="okmsg">{msg}</div>}<p><button className="btn" data-testid="doc-upload-btn">Upload</button></p></form></section></div>;
+      {msg && <div className={isErr ? 'err' : 'okmsg'}>{msg}</div>}<p><button className="btn" disabled={busy} data-testid="doc-upload-btn">{busy ? 'Uploading...' : 'Upload document'}</button></p></form></section></div>;
 }

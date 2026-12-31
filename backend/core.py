@@ -1,8 +1,12 @@
+import asyncio
 import os
+import smtplib
+import ssl
 import uuid
 import hashlib
 import time
 from datetime import datetime, timezone, timedelta
+from email.message import EmailMessage
 from pathlib import Path
 
 import httpx
@@ -130,27 +134,75 @@ async def audit(actor, action, target="", detail=""):
                                "action": action, "target": target, "detail": detail, "at": iso()})
 
 
+def _send_smtp_sync(host, port, user, password, sender, to, subject, body):
+    msg = EmailMessage()
+    msg["From"] = sender
+    msg["To"] = to
+    msg["Subject"] = subject
+    msg.set_content(body)
+    if int(port) == 465:
+        with smtplib.SMTP_SSL(host, int(port), timeout=15, context=ssl.create_default_context()) as s:
+            s.login(user, password)
+            s.send_message(msg)
+    else:
+        with smtplib.SMTP(host, int(port), timeout=15) as s:
+            s.starttls(context=ssl.create_default_context())
+            s.login(user, password)
+            s.send_message(msg)
+
+
 async def send_email(to, subject, body):
+    smtp_user = (os.environ.get("SMTP_USER") or os.environ.get("GMAIL_USER") or "").strip()
+    smtp_pass = (os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("SMTP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD") or "").replace(" ", "").strip()
+    smtp_host = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
+    smtp_port = (os.environ.get("SMTP_PORT") or "465").strip()
     key = (os.environ.get("EMAIL_API_KEY") or os.environ.get("RESEND_API_KEY") or "").strip()
-    sender = (os.environ.get("EMAIL_FROM") or os.environ.get("RESEND_FROM") or "").strip() or "Bak2Roots <onboarding@resend.dev>"
+    resend_sender = (os.environ.get("EMAIL_FROM") or os.environ.get("RESEND_FROM") or "").strip() or "Bak2Roots <onboarding@resend.dev>"
+    fallback_to = (os.environ.get("EMAIL_FALLBACK_TO") or "").strip()
     status = "QUEUED"
     error = ""
-    if key:
+
+    # 1. Prefer SMTP (e.g. Gmail App Password) — delivers to ANY email address with no custom domain required.
+    if smtp_user and smtp_pass:
+        smtp_sender = (os.environ.get("SMTP_FROM") or os.environ.get("EMAIL_FROM") or "").strip() or f"Bak2Roots <{smtp_user}>"
+        try:
+            await asyncio.to_thread(_send_smtp_sync, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_sender, to, subject, body)
+            status = "SENT"
+        except Exception as ex:
+            status = "FAILED"
+            error = f"SMTP error: {str(ex)[:180]}"
+    # 2. Otherwise use Resend API (needs a verified domain in EMAIL_FROM to send beyond your own Resend account email).
+    elif key:
         try:
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post("https://api.resend.com/emails",
                                  headers={"Authorization": f"Bearer {key}"},
-                                 json={"from": sender, "to": [to], "subject": subject, "text": body})
-            if r.status_code < 300:
-                status = "SENT"
-            else:
-                status = f"FAILED {r.status_code}"
-                error = r.text[:200]
+                                 json={"from": resend_sender, "to": [to], "subject": subject, "text": body})
+                if r.status_code < 300:
+                    status = "SENT"
+                elif r.status_code == 403 and "only send testing emails" in r.text and fallback_to and fallback_to.lower() != to.lower():
+                    r2 = await c.post("https://api.resend.com/emails",
+                                      headers={"Authorization": f"Bearer {key}"},
+                                      json={"from": resend_sender, "to": [fallback_to],
+                                            "subject": f"{subject} [For: {to}]",
+                                            "text": f"Original recipient: {to}\n\n{body}"})
+                    if r2.status_code < 300:
+                        status = "SENT"
+                        error = f"Delivered to fallback {fallback_to} (original: {to}). Add SMTP_USER + SMTP_APP_PASSWORD or verify a Resend domain for direct delivery."
+                    else:
+                        status = f"FAILED {r2.status_code}"
+                        error = r2.text[:200]
+                elif r.status_code == 403 and "only send testing emails" in r.text:
+                    status = "FAILED 403"
+                    error = "Resend sandbox only emails your own address. Verify a domain at resend.com/domains OR set SMTP_USER + SMTP_APP_PASSWORD (Gmail) in Render to email everyone."
+                else:
+                    status = f"FAILED {r.status_code}"
+                    error = r.text[:200]
         except httpx.HTTPError as ex:
             status = "FAILED"
             error = str(ex)[:200]
     else:
-        error = "Missing EMAIL_API_KEY / RESEND_API_KEY in Render environment"
+        error = "Set SMTP_USER + SMTP_APP_PASSWORD (Gmail) or EMAIL_API_KEY + verified EMAIL_FROM (Resend) in Render."
     await db.outbox.insert_one({"id": new_id(), "channel": "EMAIL", "to": to, "subject": subject,
                                 "body": body, "status": status, "error": error, "at": iso()})
 

@@ -36,7 +36,7 @@ function Verification() {
   if (!v) return <p>Loading</p>;
   return <><h2>Verification queue</h2>{msg && <div className="okmsg">{msg}</div>}
     <h3>Documents</h3><div className="table-wrap"><table><tbody>{v.documents.map((d) => <tr key={d.id} data-testid="verify-doc-row"><td>{d.owner} <span className="muted">{d.owner_role}</span></td><td>{d.doc_type.replace(/_/g, ' ').toLowerCase()}</td><td>{d.expires_at?.slice(0, 10)}</td>
-      <td><a href={fileUrl(`/documents/${d.id}/file`)} target="_blank" rel="noreferrer">View</a></td><td><button className="btn small" onClick={() => decide(d.id, true)} data-testid="approve-doc-btn">Approve</button> <button className="btn small ghost" onClick={() => decide(d.id, false)}>Reject</button></td></tr>)}</tbody></table></div>
+      <td>{d.has_file ? <a href={fileUrl(`/documents/${d.id}/file`)} target="_blank" rel="noreferrer">View</a> : <span className="muted">No file</span>}</td><td><button className="btn small" onClick={() => decide(d.id, true)} data-testid="approve-doc-btn">Approve</button> <button className="btn small ghost" onClick={() => decide(d.id, false)}>Reject</button></td></tr>)}</tbody></table></div>
     {!v.documents.length && <p className="muted">No documents waiting.</p>}
     <h3 style={{ marginTop: 24 }}>Accounts waiting</h3>{v.users.map((u) => <div className="row" key={u.id}><span>{u.first_name} {u.last_name}, {u.role.toLowerCase()}, {u.email}</span>
       <button className="btn small" onClick={() => act(() => api(`/admin/users/${u.id}/status`, { method: 'POST', body: { status: 'ACTIVE', reason: 'All documents verified' } }), 'Account activated.')} data-testid="activate-user-btn">Activate</button></div>)}

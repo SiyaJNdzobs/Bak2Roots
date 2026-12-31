@@ -120,7 +120,7 @@ export function CrewHome() {
   const act = async (fn, ok) => { setMsg(''); try { await fn(); setMsg(ok); loadGig(); loadBoard(); loadDrops?.(); } catch (x) { setMsg(x.message); } };
   return <div className="wrap fade"><section>
     <div className="kicker">{user.role === 'GUIDE' ? 'Tour guide' : 'Security'}, {user.status.toLowerCase().replace('_', ' ')}</div><h1 style={{ fontSize: '2.8rem' }}>Hello {user.first_name}</h1>
-    <div className="tabs">{[['gig', 'My gig'], ['board', 'Gig board'], ['earnings', 'Earnings'], ['reviews', 'Reviews and warnings']].map(([k, l]) => <Link key={k} to={`/crew?t=${k}`} className={`btn small ${t === k ? '' : 'ghost'}`} style={{ border: 0 }} data-testid={`crew-tab-${k}`}>{l}</Link>)}</div>
+    <div className="tabs">{[['gig', 'My gig'], ['board', 'Gig board'], ['earnings', 'Earnings'], ['reviews', 'Reviews and warnings']].map(([k, l]) => <Link key={k} to={`/crew?t=${k}`} className={`btn small ${t === k ? '' : 'ghost'}`} style={{ border: 0 }} data-testid={`crew-tab-${k}`}>{l}</Link>)}<Link to="/pending" className="btn small ghost" style={{ border: 0 }} data-testid="crew-tab-docs">Documents</Link></div>
     {msg && <div className="okmsg" data-testid="crew-msg">{msg}</div>}
     {drops?.map((d) => <div className="card tint" key={d.id}>A colleague asked you to take over a gig. <button className="btn small" onClick={() => act(() => api(`/crew/drops/${d.id}/confirm`, { method: 'POST' }), 'Gig moved to you.')} data-testid="confirm-drop-btn">Confirm</button></div>)}
     {t === 'gig' && gig === null && !board && <p className="muted">Loading</p>}

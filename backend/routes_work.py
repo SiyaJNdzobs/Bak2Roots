@@ -410,9 +410,12 @@ async def overview(u=Depends(ADMIN)):
 @r.get("/admin/verification")
 async def verification(u=Depends(ADMIN)):
     docs = []
-    for d in await db.documents.find({"status": "PENDING"}, {"_id": 0, "file": 0}).sort("uploaded_at", 1).to_list(200):
+    for d in await db.documents.find({"status": "PENDING"}, {"_id": 0}).sort("uploaded_at", 1).to_list(200):
         owner = await db.users.find_one({"id": d["user_id"]}, {"_id": 0})
-        docs.append({**d, "owner": f"{owner['first_name']} {owner['last_name']}", "owner_role": owner["role"]})
+        if not owner:
+            continue
+        clean = {k: v for k, v in d.items() if k != "file"}
+        docs.append({**clean, "has_file": bool(d.get("file")), "owner": f"{owner['first_name']} {owner['last_name']}", "owner_role": owner["role"]})
     users = [public_user(x) for x in await db.users.find({"status": "PENDING_VERIFICATION"}, {"_id": 0}).to_list(200)]
     return {"documents": docs, "users": users, "drivers": [{k: v for k, v in d.items() if k != "phone_enc"} for d in await db.drivers.find({"status": "PENDING"}, {"_id": 0}).to_list(50)],
             "vehicles": await db.vehicles.find({"status": "PENDING"}, {"_id": 0}).to_list(50)}

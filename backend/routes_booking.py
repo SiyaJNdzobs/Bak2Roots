@@ -658,8 +658,9 @@ ALLOWED = {"application/pdf": ".pdf", "image/jpeg": ".jpg", "image/png": ".png"}
 
 @r.get("/documents")
 async def my_documents(u=Depends(role("GUIDE", "SECURITY", "OPERATOR", allow_pending=True))):
-    docs = await db.documents.find({"user_id": u["id"]}, {"_id": 0, "file": 0}).to_list(50)
-    have = {d["doc_type"] for d in docs}
+    raw = await db.documents.find({"user_id": u["id"]}, {"_id": 0}).sort("uploaded_at", -1).to_list(50)
+    docs = [{**{k: v for k, v in d.items() if k != "file"}, "has_file": bool(d.get("file"))} for d in raw]
+    have = {d["doc_type"] for d in docs if d.get("status") != "SUPERSEDED"}
     return {"documents": docs, "required": DOCS[u["role"]], "missing": [t for t in DOCS[u["role"]] if t not in have]}
 
 
