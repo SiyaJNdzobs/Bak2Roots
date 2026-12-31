@@ -677,6 +677,25 @@ class ResetIn(BaseModel):
     temp_password: str
 
 
+class BulkRoleResetIn(BaseModel):
+    role: str = Field(pattern="^(GUIDE|SECURITY|OPERATOR|TOURIST)$")
+    temp_password: str
+
+
+@r.post("/admin/users/reset-role-password")
+async def reset_role_pw(body: BulkRoleResetIn, u=Depends(ADMIN)):
+    master(u)
+    check_pw_policy(body.temp_password)
+    pw_hash = hash_pw(body.temp_password)
+    res = await db.users.update_many(
+        {"role": body.role},
+        {"$set": {"password_hash": pw_hash, "must_change_password": True, "failed_logins": 0, "locked_until": None},
+         "$inc": {"session_version": 1}},
+    )
+    await audit(u, "ROLE_PASSWORD_RESET", body.role, f"updated {res.modified_count} accounts")
+    return {"ok": True, "updated": res.modified_count}
+
+
 @r.post("/admin/users/{uid}/reset-password")
 async def reset_pw(uid: str, body: ResetIn, u=Depends(ADMIN)):
     t = await db.users.find_one({"id": uid}, {"_id": 0})

@@ -71,7 +71,7 @@ async def seed_docs(user, expiring=False):
 async def seed():
     if await db.settings.find_one({"key": "seeded"}):
         return
-    pw = {r: os.environ[f"SEED_PASSWORD_{r}"] for r in ["ADMIN", "OPERATOR", "GUIDE", "SECURITY", "TOURIST"]}
+    pw = {r: os.environ[f"SEED_PASSWORD_{r}"].strip() for r in ["ADMIN", "OPERATOR", "GUIDE", "SECURITY", "TOURIST"]}
     await db.communities.update_one(
         {"name": C},
         {"$setOnInsert": {

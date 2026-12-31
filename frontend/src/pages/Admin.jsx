@@ -44,7 +44,12 @@ function Users() {
   const status = (id, s) => { const reason = window.prompt(`Reason to set ${s.toLowerCase()}`); reason && act(() => api(`/admin/users/${id}/status`, { method: 'POST', body: { status: s, reason } }), 'Updated.'); };
   const warn = (id) => { const text = window.prompt('Private warning text'); text && act(() => api(`/admin/users/${id}/warning`, { method: 'POST', body: { text } }), 'Warning issued.'); };
   const reset = (id) => { const p = window.prompt('Temporary password, 10 or more characters with letters and numbers'); p && act(() => api(`/admin/users/${id}/reset-password`, { method: 'POST', body: { temp_password: p } }), 'Password reset. They must change it at next login.'); };
+  const resetRole = () => {
+    const p = window.prompt(`New temporary password for ALL ${role.toLowerCase()} accounts (10+ characters, letters and numbers)`);
+    p && act(() => api('/admin/users/reset-role-password', { method: 'POST', body: { role, temp_password: p } }), `All ${role.toLowerCase()} passwords reset and unlocked.`);
+  };
   return <><h2>Users</h2><div className="tabs">{['', 'TOURIST', 'GUIDE', 'SECURITY', 'OPERATOR', 'ADMIN'].map((r) => <button key={r} className={role === r ? 'on' : ''} onClick={() => setRole(r)}>{r ? r.toLowerCase() : 'all'}</button>)}</div>
+    {user.admin_level === 'MASTER' && ['GUIDE', 'SECURITY', 'OPERATOR', 'TOURIST'].includes(role) && <p style={{ marginTop: 8 }}><button className="btn small" onClick={resetRole} data-testid={`reset-role-${role.toLowerCase()}`}>Reset password &amp; unlock all {role.toLowerCase()}s</button></p>}
     {msg && <div className="okmsg">{msg}</div>}<div className="table-wrap"><table><tbody>{us?.map((u) => <tr key={u.id} data-testid="user-row"><td>{u.first_name} {u.last_name}<br /><span className="muted mono">{u.email}</span></td><td>{u.role.toLowerCase()} {u.admin_function}</td><td><span className="tag">{u.status}</span> {u.warnings ? `${u.warnings} warnings` : ''}</td>
       <td>{u.role !== 'ADMIN' && <><button className="btn small ghost" onClick={() => status(u.id, 'PAUSED')}>Pause</button> <button className="btn small ghost" onClick={() => status(u.id, 'SUSPENDED')}>Suspend</button> <button className="btn small ghost" onClick={() => status(u.id, 'ACTIVE')}>Reactivate</button> <button className="btn small ghost" onClick={() => warn(u.id)}>Warn</button> </>}
         {(u.role !== 'ADMIN' || user.admin_level === 'MASTER') && u.id !== user.id && <button className="btn small ghost" onClick={() => reset(u.id)}>Reset password</button>}</td></tr>)}</tbody></table></div></>;
@@ -238,7 +243,7 @@ export function Admin() {
       <Route path="operator-feedback" element={<ListView what="operator-feedback" title="Operator feedback" cols={[['at', 'Time', t], ['operator_name', 'Operator'], ['booking_ref', 'Booking'], ['rating', 'Rating'], ['tourist_name', 'From'], ['text', 'Feedback']]} />} />
       <Route path="feedback" element={<ListView what="feedback" title="App feedback" cols={[['at', 'Time', t], ['role', 'From'], ['text', 'Text']]} />} />
       <Route path="popia" element={<ListView what="popia" title="POPIA requests" cols={[['at', 'Time', t], ['user_name', 'Person'], ['kind', 'Kind'], ['detail', 'Detail'], ['status', 'Status']]} actions={decideBtn((r) => `/admin/popia/${r.id}/resolve`)} />} />
-      <Route path="outbox" element={<ListView what="outbox" title="Email and WhatsApp log" cols={[['at', 'Time', t], ['channel', 'Channel'], ['to', 'To'], ['subject', 'Subject'], ['status', 'Status']]} />} />
+      <Route path="outbox" element={<ListView what="outbox" title="Email and WhatsApp log" cols={[['at', 'Time', t], ['channel', 'Channel'], ['to', 'To'], ['subject', 'Subject'], ['status', 'Status'], ['error', 'Detail']]} />} />
       <Route path="audit" element={<ListView what="audit" title="Audit log" cols={[['at', 'Time', t], ['actor', 'Who'], ['action', 'Action'], ['detail', 'Detail']]} />} />
       <Route path="media" element={<Media />} />
       <Route path="admins" element={<Admins />} />

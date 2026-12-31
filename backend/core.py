@@ -134,17 +134,25 @@ async def send_email(to, subject, body):
     key = (os.environ.get("EMAIL_API_KEY") or "").strip()
     sender = (os.environ.get("EMAIL_FROM") or "").strip() or "Bak2Roots <onboarding@resend.dev>"
     status = "QUEUED"
+    error = ""
     if key:
         try:
             async with httpx.AsyncClient(timeout=10) as c:
                 r = await c.post("https://api.resend.com/emails",
                                  headers={"Authorization": f"Bearer {key}"},
                                  json={"from": sender, "to": [to], "subject": subject, "text": body})
-            status = "SENT" if r.status_code < 300 else f"FAILED {r.status_code}"
-        except httpx.HTTPError:
+            if r.status_code < 300:
+                status = "SENT"
+            else:
+                status = f"FAILED {r.status_code}"
+                error = r.text[:200]
+        except httpx.HTTPError as ex:
             status = "FAILED"
+            error = str(ex)[:200]
+    else:
+        error = "Missing EMAIL_API_KEY in Render environment"
     await db.outbox.insert_one({"id": new_id(), "channel": "EMAIL", "to": to, "subject": subject,
-                                "body": body, "status": status, "at": iso()})
+                                "body": body, "status": status, "error": error, "at": iso()})
 
 
 def _wa_digits(phone):
@@ -155,8 +163,10 @@ def _wa_digits(phone):
 
 
 async def send_whatsapp(phone, body):
-    pid, tok = os.environ.get("WHATSAPP_PHONE_NUMBER_ID"), os.environ.get("WHATSAPP_ACCESS_TOKEN")
+    pid = (os.environ.get("WHATSAPP_PHONE_NUMBER_ID") or "").strip()
+    tok = (os.environ.get("WHATSAPP_ACCESS_TOKEN") or "").strip()
     status = "QUEUED"
+    error = ""
     to_digits = _wa_digits(phone)
     if pid and tok and to_digits:
         try:
@@ -165,12 +175,21 @@ async def send_whatsapp(phone, body):
                                  headers={"Authorization": f"Bearer {tok}"},
                                  json={"messaging_product": "whatsapp", "to": to_digits,
                                        "type": "text", "text": {"body": body}})
-            status = "SENT" if r.status_code < 300 else f"FAILED {r.status_code}"
-        except httpx.HTTPError:
+            if r.status_code < 300:
+                status = "SENT"
+            else:
+                status = f"FAILED {r.status_code}"
+                error = r.text[:200]
+        except httpx.HTTPError as ex:
             status = "FAILED"
+            error = str(ex)[:200]
+    elif not pid or not tok:
+        error = "Missing WHATSAPP_PHONE_NUMBER_ID or WHATSAPP_ACCESS_TOKEN in Render environment"
+    elif not to_digits:
+        error = "No recipient phone number"
     masked = phone[:-4].rstrip()[:6] + " ••• " + phone[-4:] if phone else ""
     await db.outbox.insert_one({"id": new_id(), "channel": "WHATSAPP", "to": masked, "subject": "",
-                                "body": body, "status": status, "at": iso()})
+                                "body": body, "status": status, "error": error, "at": iso()})
 
 
 async def notify(user, title, body, link="", channels=("inapp", "email", "whatsapp")):
