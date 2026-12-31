@@ -61,7 +61,36 @@ async def accept_gig(gid: str, u=Depends(CREW)):
     b = await db.bookings.find_one({"ref": g["booking_ref"]}, {"_id": 0})
     await db.bookings.update_one({"ref": b["ref"]}, {"$push": {"timeline": {"at": iso(), "text": f"Your {g['kind'].lower()} {u['first_name']} is confirmed."}}})
     t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
-    await notify(t, f"{g['kind'].title()} confirmed", f"{u['first_name']} {u['last_name']} will be with you. WhatsApp {dec(u.get('phone_enc'))}.", f"/bookings/{b['ref']}")
+    if t:
+        await notify(t, f"{g['kind'].title()} confirmed", f"{u['first_name']} {u['last_name']} will be with you. WhatsApp {dec(u.get('phone_enc'))}.", f"/bookings/{b['ref']}")
+    # When a guide accepts, send them the detailed privacy-safe route notice & group link to share on the Tier 2 WhatsApp group
+    if g["kind"] == "GUIDE":
+        from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_group_url
+        wa_msg = b.get("tier2_whatsapp_message")
+        route_url = b.get("route_url")
+        if not wa_msg or not route_url:
+            op_ids = [l["operator_id"] for l in b["quote"]["lines"]]
+            ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
+            stops = []
+            for l in b["quote"]["lines"]:
+                o = ops.get(l["operator_id"], {})
+                addr = l.get("address") or o.get("address") or ""
+                lat = l.get("lat", o.get("lat"))
+                lng = l.get("lng", o.get("lng"))
+                stops.append({
+                    "name": l["name"], "label": l["label"], "category": l["category"], "address": addr,
+                    "lat": lat, "lng": lng,
+                    "image": l.get("image") or o.get("image") or image_for(l["category"], l["name"]),
+                    "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
+                })
+            timed = estimate_stop_times(stops, b["start_date"], b.get("arrival", {}).get("time", "10:00"), b.get("days", 1))
+            route_url = route_url_for(timed)
+            wa_msg = build_tier2_route_message(b, timed, route_url)
+            await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"route_url": route_url, "tier2_whatsapp_message": wa_msg}})
+        comm = await db.communities.find_one({"name": b.get("community")}, {"_id": 0})
+        group_url = _wa_group_url(comm)
+        guide_notice = f"{wa_msg}\n\nShare this route in the {b.get('community') or 'Port Shepstone'} Informal Operators group:\n{group_url}"
+        await notify(u, f"Route link to share ({b['ref']})", guide_notice, "/crew?t=gig", channels=("inapp", "email", "whatsapp"))
     return {"ok": True}
 
 

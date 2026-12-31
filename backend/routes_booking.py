@@ -218,8 +218,7 @@ async def _auto_release_after(delay_seconds=49):
 
 
 async def on_paid(b):
-    from core import send_whatsapp
-    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_forward_phone
+    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message
     q, ref, t = b["quote"], b["ref"], now()
     crew_release = iso(t + timedelta(seconds=24))
     entries = []
@@ -253,7 +252,7 @@ async def on_paid(b):
                                     "attempts": 0, "created_at": iso(), **e})
     # Trigger automatic payout release just after the 48s cancellation window closes
     asyncio.create_task(_auto_release_after(49))
-    # Precompute privacy-safe route notice for the community informal operators group and send to forwarding number
+    # Precompute privacy-safe route notice; it is sent automatically to whichever guide accepts the gig
     op_ids = [l["operator_id"] for l in q["lines"]]
     ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
     stops = []
@@ -269,11 +268,6 @@ async def on_paid(b):
     route_url = route_url_for(timed)
     wa_notice = build_tier2_route_message(b, timed, route_url)
     await db.bookings.update_one({"ref": ref}, {"$set": {"route_url": route_url, "tier2_whatsapp_message": wa_notice}})
-    # Send route, estimated stops, requirements & Google Maps link to the designated forwarding WhatsApp number (0672598417)
-    comm_doc = await db.communities.find_one({"name": b.get("community")}, {"_id": 0})
-    forward_phone = _wa_forward_phone(comm_doc)
-    if forward_phone:
-        await send_whatsapp(forward_phone, wa_notice)
     tourist = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
     if tourist:
         await notify(tourist, f"Booking {ref} confirmed", f"Total paid {rands(q['total_cents'])}. Trip {b['start_date']} to {b['end_date']}. "
