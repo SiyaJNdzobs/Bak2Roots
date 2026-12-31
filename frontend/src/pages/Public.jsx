@@ -37,6 +37,56 @@ function ReviewList({ items }) {
     <div className="row" key={r.id} data-testid="review-item"><div><b>{r.target_name}</b> <span className="mono">{'*'.repeat(r.rating)}</span><br />{r.text}</div><span className="muted">{r.reviewer_name}</span></div>))}</div>;
 }
 
+function InstallAppButton() {
+  const [promptEvt, setPromptEvt] = useState(null);
+  const [installed, setInstalled] = useState(() =>
+    typeof window !== 'undefined' && (window.matchMedia?.('(display-mode: standalone)').matches || window.navigator.standalone === true)
+  );
+  const [showIosTip, setShowIosTip] = useState(false);
+
+  useEffect(() => {
+    const onBefore = (e) => { e.preventDefault(); setPromptEvt(e); };
+    const onInstalled = () => { setInstalled(true); setPromptEvt(null); setShowIosTip(false); };
+    window.addEventListener('beforeinstallprompt', onBefore);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBefore);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  if (installed) return null;
+
+  const isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) && !window.MSStream;
+  const onClick = async () => {
+    if (promptEvt) {
+      promptEvt.prompt();
+      const res = await promptEvt.userChoice.catch(() => null);
+      if (res?.outcome === 'accepted') setInstalled(true);
+      setPromptEvt(null);
+    } else if (isIos) {
+      setShowIosTip((v) => !v);
+    } else {
+      setShowIosTip((v) => !v);
+    }
+  };
+
+  return (
+    <div style={{ marginTop: 14 }}>
+      <button type="button" className="btn install" onClick={onClick} data-testid="install-app-btn">
+        Add Bak2Roots App to Device
+      </button>
+      {showIosTip && (
+        <div className="install-tip" data-testid="install-app-tip">
+          {isIos
+            ? <>On iPhone / iPad: tap the <b>Share</b> button at the bottom of Safari, then tap <b>Add to Home Screen</b>.</>
+            : <>Open your browser menu (<b>⋮</b> or <b>⋯</b>) and tap <b>Install app</b> or <b>Add to Home screen</b> to add Bak2Roots as a one-tap app icon.</>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function Home() {
   const [pk] = useData('/packages');
   const [rv] = useData('/reviews?limit=6');
@@ -47,7 +97,11 @@ export function Home() {
           <div className="kicker">Port Shepstone, South Coast</div>
           <h1>A whole community, booked as one trip.</h1>
           <p className="lead">Stay with local hosts, eat at their tables, walk with their guides. One booking, one payment, one dedicated driver, and a verified guide and security officer with you throughout.</p>
-          <p><Link className="btn" to="/plan" data-testid="start-planning-btn">Start planning</Link> &nbsp; <Link className="btn ghost" to="/catalog" data-testid="browse-catalog-btn">Browse the catalog</Link></p>
+          <div className="hero-actions">
+            <Link className="btn" to="/plan" data-testid="start-planning-btn">Start planning</Link>
+            <Link className="btn ghost" to="/catalog" data-testid="browse-catalog-btn">Browse the catalog</Link>
+          </div>
+          <InstallAppButton />
         </div>
         <VideoSlot />
       </div>
@@ -121,7 +175,7 @@ export function Catalog() {
               {l.directions_url && <div><a className="dir-link" href={l.directions_url} target="_blank" rel="noreferrer" data-testid={`dir-link-${l.id}`}>Open directions in Google Maps</a></div>}
             </div>
           </div>
-          <div style={{ textAlign: 'right' }}><div className="mono">{R(l.price_cents)} {unitName(l.unit)}</div><button className="btn small" onClick={() => { addToPlan(l); setAdded(l.name); }} data-testid={`add-to-plan-${l.id}`}>Add to package</button></div>
+          <div className="row-end"><div className="mono">{R(l.price_cents)} {unitName(l.unit)}</div><button className="btn small" onClick={() => { addToPlan(l); setAdded(l.name); }} data-testid={`add-to-plan-${l.id}`}>Add to package</button></div>
         </div>))}</div>
     </section></div>
   );

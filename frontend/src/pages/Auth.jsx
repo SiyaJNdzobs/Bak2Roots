@@ -145,10 +145,14 @@ function SignupForm({ role }) {
         <label>Gender (optional)<select value={f.gender} onChange={s('gender')} data-testid="signup-gender"><option value="">Prefer not to say</option><option>Female</option><option>Male</option><option>Other</option></select></label>
         {role === 'GUIDE' && <Field label="Languages you guide in, separated by commas" value={f.languages} onChange={s('languages')} placeholder="English, Afrikaans, isiXhosa" testid="signup-languages" />}
         {role === 'OPERATOR' && <>
+          <div className="community-pick">
+            <label htmlFor="op-community">Select your community (required)</label>
+            <select id="op-community" required value={f.community} onChange={s('community')} data-testid="signup-community">
+              {(communities?.length ? communities : [{ id: 'ps', name: 'Port Shepstone', province: 'KwaZulu-Natal' }]).map((c) => <option key={c.id} value={c.name}>{c.name} ({c.province})</option>)}
+            </select>
+            <p className="muted" style={{ fontSize: '.82rem', margin: '6px 0 0' }}>Your street address is verified against this community area before sign-up is accepted.</p>
+          </div>
           <Field label="Business name" required value={f.business_name} onChange={s('business_name')} placeholder="South Coast Heritage Guesthouse" testid="signup-business-name" />
-          <label>Community (verified against Google Maps)<select value={f.community} onChange={s('community')} data-testid="signup-community">
-            {(communities?.length ? communities : [{ id: 'ps', name: 'Port Shepstone', province: 'KwaZulu-Natal' }]).map((c) => <option key={c.id} value={c.name}>{c.name} ({c.province})</option>)}
-          </select></label>
           <label>Category<select value={f.category} onChange={s('category')} data-testid="signup-category">{['TRANSPORT', 'ACCOMMODATION', 'ADVENTURE', 'CULTURAL', 'ENTERTAINMENT', 'DINING', 'NIGHTLIFE'].map((c) => <option key={c}>{c}</option>)}</select></label>
           <Field label="Business street address" required value={f.address} onChange={s('address')} placeholder="12 Marine Drive, Port Shepstone, 4240" testid="signup-address" />
           <p style={{ marginTop: 6 }}><button type="button" className="btn small ghost" disabled={checking || f.address.trim().length < 5} onClick={checkAddr} data-testid="verify-address-btn">{checking ? 'Checking on map...' : 'Verify address on Google Maps'}</button></p>

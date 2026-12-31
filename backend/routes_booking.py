@@ -161,7 +161,7 @@ async def sim_pay(ref: str, body: ProcessPayIn = ProcessPayIn(), u=Depends(role(
     b = await booking_for(ref, u)
     if paystack_live():
         raise HTTPException(400, "Please complete payment through Paystack checkout.")
-    label = {"CARD": "Card", "APPLE_PAY": "Apple Pay", "GOOGLE_PAY": "Google Pay"}.get(body.method, "Card")
+    label = {"CARD": "Card (Stripe)", "APPLE_PAY": "Apple Pay (Stripe)", "GOOGLE_PAY": "Google Pay (Stripe)"}.get(body.method, "Card (Stripe)")
     last4 = "".join(ch for ch in body.last4 if ch.isdigit())[-4:] if body.method == "CARD" else ""
     await db.bookings.update_one({"ref": ref}, {"$set": {"payment_method": label, "payment_last4": last4}})
     payload = json.dumps({"event": "charge.success", "data": {"reference": ref, "amount": b["quote"]["total_cents"], "currency": "ZAR", "status": "success"}})

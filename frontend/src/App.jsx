@@ -30,11 +30,14 @@ const NAV = {
 
 function Shell({ children }) {
   const { user, unread, logout } = useAuth();
+  const loc = useLocation();
+  const isCheckoutHost = loc.pathname.startsWith('/pay/');
+  if (isCheckoutHost) return <>{children}</>;
   const items = NAV[user ? (user.role === 'SECURITY' ? 'GUIDE' : user.role) : 'GUEST'];
   return (
     <>
       <header className="top"><div className="wrap">
-        <Link to="/" className="brand" data-testid="brand-link">Bak<span>2</span>Roots</Link>
+        <Link to="/" className="brand" data-testid="brand-link"><span className="brand-dot" aria-hidden="true" />Bak<span>2</span>Roots</Link>
         <nav className="nav desk">
           {items.map(([to, l]) => <NavLink key={to} to={to} end data-testid={`nav-${l.toLowerCase().replace(/ /g, '-')}`}>{l}{l === 'Alerts' && unread ? ` (${unread})` : ''}</NavLink>)}
           {user && <button className="btn small ghost" onClick={logout} data-testid="logout-btn">Log out</button>}
@@ -47,7 +50,7 @@ function Shell({ children }) {
         <div>Emergency: Police 10111. Ambulance 10177.<br /><Link to="/offline">Offline emergency page</Link></div>
         <div><Link to="/terms/tourist">Terms</Link> &nbsp; <Link to="/privacy">POPIA notice</Link> &nbsp; <Link to="/reviews">Reviews</Link></div>
       </div></footer>
-      <nav className="bottombar">{items.map(([to, l]) => <NavLink key={to} to={to} end>{l}</NavLink>)}</nav>
+      <nav className="bottombar">{items.map(([to, l]) => <NavLink key={to} to={to} end>{l}{l === 'Alerts' && unread ? ` (${unread})` : ''}</NavLink>)}</nav>
     </>
   );
 }

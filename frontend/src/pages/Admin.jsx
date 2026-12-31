@@ -30,8 +30,8 @@ function Verification() {
   const decide = (id, approve) => { const reason = approve ? '' : window.prompt('Reason for rejecting'); if (!approve && !reason) return; act(() => api(`/admin/documents/${id}/decide`, { method: 'POST', body: { approve, reason } }), 'Saved.'); };
   if (!v) return <p>Loading</p>;
   return <><h2>Verification queue</h2>{msg && <div className="okmsg">{msg}</div>}
-    <h3>Documents</h3><table><tbody>{v.documents.map((d) => <tr key={d.id} data-testid="verify-doc-row"><td>{d.owner} <span className="muted">{d.owner_role}</span></td><td>{d.doc_type.replace(/_/g, ' ').toLowerCase()}</td><td>{d.expires_at?.slice(0, 10)}</td>
-      <td><a href={fileUrl(`/documents/${d.id}/file`)} target="_blank" rel="noreferrer">View</a></td><td><button className="btn small" onClick={() => decide(d.id, true)} data-testid="approve-doc-btn">Approve</button> <button className="btn small ghost" onClick={() => decide(d.id, false)}>Reject</button></td></tr>)}</tbody></table>
+    <h3>Documents</h3><div className="table-wrap"><table><tbody>{v.documents.map((d) => <tr key={d.id} data-testid="verify-doc-row"><td>{d.owner} <span className="muted">{d.owner_role}</span></td><td>{d.doc_type.replace(/_/g, ' ').toLowerCase()}</td><td>{d.expires_at?.slice(0, 10)}</td>
+      <td><a href={fileUrl(`/documents/${d.id}/file`)} target="_blank" rel="noreferrer">View</a></td><td><button className="btn small" onClick={() => decide(d.id, true)} data-testid="approve-doc-btn">Approve</button> <button className="btn small ghost" onClick={() => decide(d.id, false)}>Reject</button></td></tr>)}</tbody></table></div>
     {!v.documents.length && <p className="muted">No documents waiting.</p>}
     <h3 style={{ marginTop: 24 }}>Accounts waiting</h3>{v.users.map((u) => <div className="row" key={u.id}><span>{u.first_name} {u.last_name}, {u.role.toLowerCase()}, {u.email}</span>
       <button className="btn small" onClick={() => act(() => api(`/admin/users/${u.id}/status`, { method: 'POST', body: { status: 'ACTIVE', reason: 'All documents verified' } }), 'Account activated.')} data-testid="activate-user-btn">Activate</button></div>)}
@@ -45,9 +45,9 @@ function Users() {
   const warn = (id) => { const text = window.prompt('Private warning text'); text && act(() => api(`/admin/users/${id}/warning`, { method: 'POST', body: { text } }), 'Warning issued.'); };
   const reset = (id) => { const p = window.prompt('Temporary password, 10 or more characters with letters and numbers'); p && act(() => api(`/admin/users/${id}/reset-password`, { method: 'POST', body: { temp_password: p } }), 'Password reset. They must change it at next login.'); };
   return <><h2>Users</h2><div className="tabs">{['', 'TOURIST', 'GUIDE', 'SECURITY', 'OPERATOR', 'ADMIN'].map((r) => <button key={r} className={role === r ? 'on' : ''} onClick={() => setRole(r)}>{r ? r.toLowerCase() : 'all'}</button>)}</div>
-    {msg && <div className="okmsg">{msg}</div>}<table><tbody>{us?.map((u) => <tr key={u.id} data-testid="user-row"><td>{u.first_name} {u.last_name}<br /><span className="muted mono">{u.email}</span></td><td>{u.role.toLowerCase()} {u.admin_function}</td><td><span className="tag">{u.status}</span> {u.warnings ? `${u.warnings} warnings` : ''}</td>
+    {msg && <div className="okmsg">{msg}</div>}<div className="table-wrap"><table><tbody>{us?.map((u) => <tr key={u.id} data-testid="user-row"><td>{u.first_name} {u.last_name}<br /><span className="muted mono">{u.email}</span></td><td>{u.role.toLowerCase()} {u.admin_function}</td><td><span className="tag">{u.status}</span> {u.warnings ? `${u.warnings} warnings` : ''}</td>
       <td>{u.role !== 'ADMIN' && <><button className="btn small ghost" onClick={() => status(u.id, 'PAUSED')}>Pause</button> <button className="btn small ghost" onClick={() => status(u.id, 'SUSPENDED')}>Suspend</button> <button className="btn small ghost" onClick={() => status(u.id, 'ACTIVE')}>Reactivate</button> <button className="btn small ghost" onClick={() => warn(u.id)}>Warn</button> </>}
-        {(u.role !== 'ADMIN' || user.admin_level === 'MASTER') && u.id !== user.id && <button className="btn small ghost" onClick={() => reset(u.id)}>Reset password</button>}</td></tr>)}</tbody></table></>;
+        {(u.role !== 'ADMIN' || user.admin_level === 'MASTER') && u.id !== user.id && <button className="btn small ghost" onClick={() => reset(u.id)}>Reset password</button>}</td></tr>)}</tbody></table></div></>;
 }
 
 // key by `what` so switching admin lists remounts and never renders stale rows with the new columns
@@ -56,7 +56,7 @@ function ListView(props) { return <ListViewInner key={props.what} {...props} />;
 function ListViewInner({ what, title, cols, actions }) {
   const [rows, load] = useData(`/admin/list/${what}`, [what]); const [msg, act] = useAct(load);
   return <><h2>{title}</h2><p><a className="btn small ghost" href={fileUrl(`/admin/export/${what}.csv`)} data-testid={`export-${what}`}>Export CSV</a></p>{msg && <div className="okmsg">{msg}</div>}
-    <table><thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}{actions && <th />}</tr></thead><tbody>{rows?.map((r) => <tr key={r.id || r.ref}>{cols.map(([k, , f]) => <td key={k}>{f ? f(r[k], r) : String(r[k] ?? '')}</td>)}{actions && <td>{actions(r, act)}</td>}</tr>)}</tbody></table>
+    <div className="table-wrap"><table><thead><tr>{cols.map(([k, l]) => <th key={k}>{l}</th>)}{actions && <th />}</tr></thead><tbody>{rows?.map((r) => <tr key={r.id || r.ref}>{cols.map(([k, , f]) => <td key={k}>{f ? f(r[k], r) : String(r[k] ?? '')}</td>)}{actions && <td>{actions(r, act)}</td>}</tr>)}</tbody></table></div>
     {rows && !rows.length && <p className="muted">Nothing here yet.</p>}</>;
 }
 

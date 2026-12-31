@@ -42,7 +42,7 @@ export function Plan() {
                 {l.directions_url && <div><a className="dir-link" href={l.directions_url} target="_blank" rel="noreferrer">Directions in Google Maps</a></div>}
               </div>
             </div>
-            <div style={{ textAlign: 'right' }}><div className="mono">{R(l.price_cents)} {unitName(l.unit)}</div>
+            <div className="row-end"><div className="mono">{R(l.price_cents)} {unitName(l.unit)}</div>
               <button className={`btn small ${has(l.id) ? '' : 'ghost'}`} disabled={small} onClick={() => toggle(l)} data-testid={`plan-toggle-${l.id}`}>{has(l.id) ? 'Remove' : 'Add'}</button></div></div>; })}</div>
         {q && <><h3 style={{ marginTop: 36 }}>Day by day</h3><div className="tl" data-testid="plan-days-view">{Array.from({ length: +p.days }, (_, d) => <div key={d}><b>Day {d + 1}</b>{' '}
           <span className="muted">{d === 0 ? 'Pickup and check-in, meet your guide and security. ' : ''}{q.lines.filter((l) => !['TRANSPORT', 'ACCOMMODATION'].includes(l.category)).filter((_, k) => k % +p.days === d).map((l) => l.name).join(', ') || 'Free time with your crew.'}{d === +p.days - 1 ? ' Check-out and return trip.' : ''}</span></div>)}</div></>}
@@ -110,16 +110,29 @@ export function PaymentCallback() {
   useEffect(() => { if (done.current) return; done.current = true;
     const p = new URLSearchParams(window.location.search); const ref = p.get('reference') || p.get('trxref');
     api(`/payments/verify/${ref}`).then((d) => nav(`/bookings/${d.ref}`, { replace: true })).catch((x) => setErr(x.message)); }, []);
-  return <div className="wrap"><section><h2>Confirming your payment with Paystack</h2>{err && <div className="err">{err}</div>}</section></div>;
+  return <div className="wrap"><section><h2>Confirming your payment</h2>{err && <div className="err">{err}</div>}</section></div>;
+}
+
+function StripeLogo({ size = 22, color = '#635BFF' }) {
+  return (
+    <svg height={size} viewBox="0 0 60 25" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Stripe">
+      <path
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M59.64 14.28C59.64 10.17 57.65 6.92 53.85 6.92C50.03 6.92 47.72 10.17 47.72 14.25C47.72 19.09 50.45 21.53 54.38 21.53C56.3 21.53 57.74 21.09 58.83 20.48V17.28C57.74 17.83 56.49 18.17 54.91 18.17C53.36 18.17 51.99 17.62 51.81 15.74H59.6C59.6 15.53 59.64 14.68 59.64 14.28ZM51.78 12.76C51.78 10.97 52.88 10.22 53.83 10.22C54.76 10.22 55.8 10.97 55.8 12.76H51.78ZM40.95 6.92C39.38 6.92 38.37 7.66 37.81 8.17L37.6 7.18H34.04V25L38.08 24.14L38.09 19.8C38.67 20.22 39.53 20.82 40.93 20.82C43.81 20.82 46.43 18.5 46.43 13.71C46.42 9.33 43.77 6.92 40.95 6.92ZM39.98 17.26C39.03 17.26 38.46 16.92 38.08 16.5L38.06 10.99C38.47 10.52 39.06 10.19 39.98 10.19C41.45 10.19 42.47 11.84 42.47 13.72C42.47 15.65 41.47 17.26 39.98 17.26ZM28.24 5.57L32.3 4.71V1.42L28.24 2.27V5.57ZM28.24 7.2H32.3V21.19H28.24V7.2ZM23.87 8.4L23.62 7.2H20.1V21.19H24.14V11.71C25.1 10.46 26.71 10.69 27.22 10.87V7.2C26.7 7 24.83 6.64 23.87 8.4ZM15.79 3.7L11.85 4.54L11.84 17.44C11.84 19.83 13.63 21.56 16.02 21.56C17.34 21.56 18.31 21.32 18.85 21.02V17.75C18.33 17.96 15.78 18.71 15.78 16.32V10.48H18.85V7.2H15.78L15.79 3.7ZM4.93 11.13C4.93 10.51 5.44 10.27 6.28 10.27C7.49 10.27 9.02 10.64 10.23 11.29V7.56C8.91 7.03 7.6 6.83 6.28 6.83C3.04 6.83 0.89 8.52 0.89 11.35C0.89 15.76 6.96 15.05 6.96 16.95C6.96 17.68 6.32 17.92 5.43 17.92C4.1 17.92 2.41 17.37 1.07 16.64V20.41C2.56 21.05 4.07 21.32 5.43 21.32C8.75 21.32 11.03 19.68 11.03 16.81C11.02 12.05 4.93 12.91 4.93 11.13Z"
+        fill={color}
+      />
+    </svg>
+  );
 }
 
 export function PaySim() {
-  const { ref } = useParams(); const [b] = useData(`/bookings/${ref}`, [ref]); const nav = useNavigate();
-  const [method, setMethod] = useState('CARD');
-  const [card, setCard] = useState({ holder: '', number: '', expiry: '', cvv: '' });
+  const { ref } = useParams(); const [b] = useData(`/bookings/${ref}`, [ref]); const { user } = useAuth(); const nav = useNavigate();
+  const [email, setEmail] = useState(user?.email || '');
+  const [card, setCard] = useState({ holder: '', number: '', expiry: '', cvv: '', country: 'South Africa' });
   const [state, setState] = useState(''); const [err, setErr] = useState('');
 
-  if (!b) return <div className="wrap"><p>Loading</p></div>;
+  if (!b) return <div className="stripe-page"><div className="stripe-shell"><p>Loading checkout…</p></div></div>;
 
   const formatCard = (val) => {
     const digits = val.replace(/\D/g, '').slice(0, 16);
@@ -131,13 +144,12 @@ export function PaySim() {
   };
   const validateCard = () => {
     const digits = card.number.replace(/\D/g, '');
-    if (card.holder.trim().length < 2) return 'Enter the name on the card.';
-    if (digits.length < 13 || digits.length > 16) return 'Enter a valid card number (13 to 16 digits).';
-    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(card.expiry)) return 'Enter expiry date as MM/YY (month 01 to 12).';
+    if (card.holder.trim().length < 2) return 'Enter the cardholder name.';
+    if (digits.length < 13 || digits.length > 16) return 'Enter a 13 to 16 digit card number.';
+    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(card.expiry)) return 'Enter expiry date as MM/YY.';
     const [mm, yy] = card.expiry.split('/').map(Number);
-    const exp = new Date(2000 + yy, mm, 0, 23, 59);
-    if (exp < new Date()) return 'This card has expired. Use a future expiry date.';
-    if (!/^\d{3,4}$/.test(card.cvv)) return 'Enter a valid 3 or 4 digit CVV.';
+    if (new Date(2000 + yy, mm, 0, 23, 59) < new Date()) return 'Please use a future expiry date.';
+    if (!/^\d{3,4}$/.test(card.cvv)) return 'Enter the 3 or 4 digit CVC.';
     return '';
   };
 
@@ -148,13 +160,13 @@ export function PaySim() {
       if (msg) return setErr(msg);
     }
     const digits = card.number.replace(/\D/g, '');
-    setState(payMethod === 'APPLE_PAY' ? 'Authorising with Apple Pay...' : payMethod === 'GOOGLE_PAY' ? 'Authorising with Google Pay...' : 'Authorising card payment...');
+    setState(payMethod === 'APPLE_PAY' ? 'Authorising Apple Pay…' : payMethod === 'GOOGLE_PAY' ? 'Authorising Google Pay…' : 'Processing payment…');
     try {
       await api(`/payments/sim/${ref}/pay`, {
         method: 'POST',
         body: { method: payMethod, last4: payMethod === 'CARD' ? digits.slice(-4) : '', holder: card.holder.trim() },
       });
-      setState('Payment confirmed. Opening your trip...');
+      setState('Payment succeeded. Redirecting to Bak2Roots…');
       setTimeout(() => nav(`/bookings/${ref}`), 900);
     } catch (x) {
       setErr(x.message);
@@ -163,58 +175,99 @@ export function PaySim() {
   };
 
   return (
-    <div className="wrap fade"><section style={{ maxWidth: 540 }}>
-      <div className="kicker">Secure Checkout</div>
-      <h1 style={{ fontSize: '2.4rem' }}>Complete your payment</h1>
-      <div className="card">
-        <div className="row" style={{ borderTop: 0, paddingTop: 0 }}>
-          <div><span className="muted" style={{ fontSize: '.85rem' }}>Booking reference</span><br /><b className="mono">{b.ref}</b></div>
-          <div style={{ textAlign: 'right' }}><span className="muted" style={{ fontSize: '.85rem' }}>Amount due</span><br /><span className="price">{R(b.quote.total_cents)}</span></div>
+    <div className="stripe-page fade">
+      <div className="stripe-topbar">
+        <div className="stripe-topbar-inner">
+          <Link to={`/bookings/${ref}`} className="stripe-back" data-testid="stripe-back-link">← Back to Bak2Roots</Link>
+          <StripeLogo size={20} color="#635BFF" />
         </div>
-
-        <div className="tabs" style={{ marginTop: 18, marginBottom: 0 }}>
-          {[['CARD', 'Credit / Debit Card'], ['APPLE_PAY', 'Apple Pay'], ['GOOGLE_PAY', 'Google Pay']].map(([k, l]) => (
-            <button key={k} type="button" className={method === k ? 'on' : ''} onClick={() => { setMethod(k); setErr(''); }} data-testid={`pay-tab-${k.toLowerCase()}`}>{l}</button>
-          ))}
-        </div>
-
-        {method === 'CARD' && (
-          <div className="pay-card">
-            <div className="pay-brand">Visa  •  Mastercard  •  Amex</div>
-            <Field label="Cardholder name" value={card.holder} onChange={(e) => setCard({ ...card, holder: e.target.value })} placeholder="Name on card" autoComplete="cc-name" testid="card-holder" />
-            <Field label="Card number" value={card.number} onChange={(e) => setCard({ ...card, number: formatCard(e.target.value) })} placeholder="4532 0150 9231 4418" inputMode="numeric" autoComplete="cc-number" testid="card-number" />
-            <div className="grid2">
-              <Field label="Expiry (MM/YY)" value={card.expiry} onChange={(e) => setCard({ ...card, expiry: formatExpiry(e.target.value) })} placeholder="08/29" inputMode="numeric" autoComplete="cc-exp" testid="card-expiry" />
-              <Field label="CVV" value={card.cvv} onChange={(e) => setCard({ ...card, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })} placeholder="123" inputMode="numeric" autoComplete="cc-csc" testid="card-cvv" />
-            </div>
-            {err && <div className="err">{err}</div>}
-            <p style={{ marginBottom: 0 }}><button className="btn" style={{ width: '100%' }} onClick={() => completePayment('CARD')} disabled={!!state} data-testid="pay-submit-btn">{state || `Pay ${R(b.quote.total_cents)}`}</button></p>
-          </div>
-        )}
-
-        {method === 'APPLE_PAY' && (
-          <div className="pay-card">
-            <div className="pay-brand">Apple Pay Express</div>
-            <p className="muted" style={{ margin: '0 0 12px' }}>Pay securely to <b>Bak2Roots</b> using Apple Pay.</p>
-            <div className="row"><span>Total</span><b className="mono">{R(b.quote.total_cents)}</b></div>
-            {err && <div className="err">{err}</div>}
-            <button type="button" className="wallet-btn apple-btn" onClick={() => completePayment('APPLE_PAY')} disabled={!!state} data-testid="apple-pay-btn">{state || `Pay with Apple Pay  •  ${R(b.quote.total_cents)}`}</button>
-          </div>
-        )}
-
-        {method === 'GOOGLE_PAY' && (
-          <div className="pay-card">
-            <div className="pay-brand">Google Pay Express</div>
-            <p className="muted" style={{ margin: '0 0 12px' }}>Pay securely to <b>Bak2Roots</b> using Google Pay.</p>
-            <div className="row"><span>Total</span><b className="mono">{R(b.quote.total_cents)}</b></div>
-            {err && <div className="err">{err}</div>}
-            <button type="button" className="wallet-btn google-btn" onClick={() => completePayment('GOOGLE_PAY')} disabled={!!state} data-testid="google-pay-btn">{state || `Pay with Google Pay  •  ${R(b.quote.total_cents)}`}</button>
-          </div>
-        )}
-
-        <p className="muted" style={{ fontSize: '.82rem', marginTop: 14, marginBottom: 0 }}>Encrypted checkout. Bak2Roots never stores your full card number or CVV.</p>
       </div>
-    </section></div>
+
+      <div className="stripe-shell">
+        <div className="stripe-summary">
+          <div className="stripe-merchant">
+            <span className="stripe-merchant-badge">B2R</span>
+            <div>
+              <b style={{ fontSize: '1rem', display: 'block' }}>Bak2Roots</b>
+              <span style={{ fontSize: '.82rem', color: '#697386' }}>Booking {b.ref}</span>
+            </div>
+          </div>
+          <div style={{ fontSize: '.85rem', color: '#697386', fontWeight: 600 }}>Pay Bak2Roots</div>
+          <div className="stripe-amount" data-testid="stripe-total">{R(b.quote.total_cents)}</div>
+          <div style={{ fontSize: '.84rem', color: '#425466', marginBottom: 14 }}>{b.start_date} to {b.end_date} • {b.guests} guest{b.guests > 1 ? 's' : ''}</div>
+          {b.quote.lines.map((l) => (
+            <div className="stripe-line" key={l.listing_id}>
+              <span>{l.name}<br /><span style={{ fontSize: '.78rem', color: '#697386' }}>{l.label}</span></span>
+              <b style={{ whiteSpace: 'nowrap' }}>{R(l.amount_cents)}</b>
+            </div>
+          ))}
+          <div className="stripe-line">
+            <span>Verified Guide &amp; Security Crew</span>
+            <b style={{ whiteSpace: 'nowrap' }}>{R(b.quote.crew_listed_cents)}</b>
+          </div>
+          <div className="stripe-line">
+            <span>Service fee (11%)</span>
+            <b style={{ whiteSpace: 'nowrap' }}>{R(b.quote.tourist_fee_cents)}</b>
+          </div>
+          <div className="stripe-line" style={{ fontSize: '1rem', fontWeight: 700, paddingTop: 14 }}>
+            <span>Total due</span>
+            <span>{R(b.quote.total_cents)}</span>
+          </div>
+        </div>
+
+        <div className="stripe-form-card">
+          <button type="button" className="stripe-wallet stripe-apple" onClick={() => completePayment('APPLE_PAY')} disabled={!!state} data-testid="apple-pay-btn">
+            <svg width="16" height="19" viewBox="0 0 17 20" fill="currentColor" aria-hidden="true"><path d="M13.7 10.6c0-2.1 1.7-3.1 1.8-3.2-1-1.5-2.5-1.7-3.1-1.7-1.3-.1-2.6.8-3.2.8-.7 0-1.7-.8-2.8-.7-1.4 0-2.8.8-3.5 2.1-1.5 2.6-.4 6.5 1.1 8.6.7 1 1.6 2.2 2.7 2.2 1.1 0 1.5-.7 2.8-.7 1.3 0 1.6.7 2.8.7 1.2 0 1.9-1 2.6-2.1.8-1.2 1.2-2.4 1.2-2.4-.1 0-2.4-.9-2.4-3.5zM11.6 4.2c.6-.7 1-1.7.9-2.7-.9 0-1.9.6-2.5 1.3-.5.6-1 1.6-.9 2.6 1 .1 1.9-.5 2.5-1.2z" /></svg>
+            Pay
+          </button>
+          <button type="button" className="stripe-wallet stripe-google" onClick={() => completePayment('GOOGLE_PAY')} disabled={!!state} data-testid="google-pay-btn">
+            <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path fill="#4285F4" d="M23.49 12.27c0-.79-.07-1.54-.19-2.27H12v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"/><path fill="#34A853" d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96H1.29v3.09C3.26 21.3 7.31 24 12 24z"/><path fill="#FBBC05" d="M5.27 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.98-3.09z"/><path fill="#EA4335" d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"/></svg>
+            Pay
+          </button>
+
+          <div className="stripe-divider">Or pay with card</div>
+
+          <label className="stripe-label">Email</label>
+          <input className="stripe-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" data-testid="stripe-email" />
+
+          <label className="stripe-label">Card information</label>
+          <div className="stripe-card-group">
+            <input className="stripe-input" placeholder="1234 1234 1234 1234" inputMode="numeric" autoComplete="cc-number" value={card.number} onChange={(e) => setCard({ ...card, number: formatCard(e.target.value) })} data-testid="card-number" />
+            <div className="stripe-card-row">
+              <input className="stripe-input" placeholder="MM/YY" inputMode="numeric" autoComplete="cc-exp" value={card.expiry} onChange={(e) => setCard({ ...card, expiry: formatExpiry(e.target.value) })} data-testid="card-expiry" />
+              <input className="stripe-input" placeholder="CVC" inputMode="numeric" autoComplete="cc-csc" value={card.cvv} onChange={(e) => setCard({ ...card, cvv: e.target.value.replace(/\D/g, '').slice(0, 4) })} data-testid="card-cvv" />
+            </div>
+          </div>
+
+          <label className="stripe-label">Cardholder name</label>
+          <input className="stripe-input" placeholder="Full name on card" autoComplete="cc-name" value={card.holder} onChange={(e) => setCard({ ...card, holder: e.target.value })} data-testid="card-holder" />
+
+          <label className="stripe-label">Country or region</label>
+          <select className="stripe-select" value={card.country} onChange={(e) => setCard({ ...card, country: e.target.value })}>
+            <option>South Africa</option>
+            <option>United Kingdom</option>
+            <option>United States</option>
+            <option>Germany</option>
+            <option>France</option>
+            <option>Netherlands</option>
+            <option>Australia</option>
+            <option>Other</option>
+          </select>
+
+          {err && <div className="err" style={{ marginTop: 12 }}>{err}</div>}
+
+          <button type="button" className="stripe-pay-btn" onClick={() => completePayment('CARD')} disabled={!!state} data-testid="pay-submit-btn">
+            {state || `Pay ${R(b.quote.total_cents)}`}
+          </button>
+        </div>
+      </div>
+
+      <div className="stripe-footer">
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>Powered by <StripeLogo size={14} color="#697386" /></span>
+        <span>Terms</span>
+        <span>Privacy</span>
+      </div>
+    </div>
   );
 }
 
