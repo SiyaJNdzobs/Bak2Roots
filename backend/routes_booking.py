@@ -93,11 +93,17 @@ async def create_booking(b: BookingIn, u=Depends(role("TOURIST"))):
 
 @r.get("/bookings")
 async def my_bookings(u=Depends(role("TOURIST"))):
+    from routes_work import complete_due_bookings, release_due_payouts
+    await complete_due_bookings()
+    await release_due_payouts()
     return await db.bookings.find({"tourist_id": u["id"]}, {"_id": 0}).sort("created_at", -1).to_list(100)
 
 
 @r.get("/bookings/{ref}")
 async def booking_detail(ref: str, u=Depends(role("TOURIST", "ADMIN"))):
+    from routes_work import complete_due_bookings, release_due_payouts
+    await complete_due_bookings()
+    await release_due_payouts()
     b = await booking_for(ref, u)
     gigs = await db.gigs.find({"booking_ref": ref}, {"_id": 0}).to_list(20)
     crew = []
@@ -208,17 +214,18 @@ async def confirm_payment(ref, pref, amount, currency):
 
 
 async def _auto_release_after(delay_seconds=49):
-    """Automatically release due operator/crew payouts right after the cancellation window closes."""
+    """Automatically conclude the trip and release due operator/crew payouts right after the 48s window closes."""
     await asyncio.sleep(delay_seconds)
     try:
-        from routes_work import release_due_payouts
+        from routes_work import complete_due_bookings, release_due_payouts
+        await complete_due_bookings()
         await release_due_payouts()
     except Exception:
         pass
 
 
 async def on_paid(b):
-    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message
+    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _snapshot_url
     q, ref, t = b["quote"], b["ref"], now()
     crew_release = iso(t + timedelta(seconds=24))
     entries = []
@@ -266,8 +273,9 @@ async def on_paid(b):
                       "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng)})
     timed = estimate_stop_times(stops, b["start_date"], b.get("arrival", {}).get("time", "10:00"), b.get("days", 1))
     route_url = route_url_for(timed)
-    wa_notice = build_tier2_route_message(b, timed, route_url)
-    await db.bookings.update_one({"ref": ref}, {"$set": {"route_url": route_url, "tier2_whatsapp_message": wa_notice}})
+    snap_url = _snapshot_url(ref)
+    wa_notice = build_tier2_route_message(b, timed, route_url, snap_url)
+    await db.bookings.update_one({"ref": ref}, {"$set": {"route_url": route_url, "snapshot_url": snap_url, "tier2_whatsapp_message": wa_notice}})
     tourist = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
     if tourist:
         await notify(tourist, f"Booking {ref} confirmed", f"Total paid {rands(q['total_cents'])}. Trip {b['start_date']} to {b['end_date']}. "

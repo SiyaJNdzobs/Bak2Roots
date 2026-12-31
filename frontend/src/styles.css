@@ -191,3 +191,20 @@ tr:last-child td{border-bottom:0}
   .stripe-summary,.stripe-form-card{padding:18px}
   .stripe-amount{font-size:1.75rem}
 }
+/* Route snapshot & WhatsApp share controls */
+.btn-wa{background:#25D366;color:#0E2C1A;border:1px solid #1FB858;display:inline-flex;align-items:center;gap:8px;font-weight:800}
+.btn-wa:hover{background:#1EBE5A;color:#0B2214}
+.wa-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.wa-preview{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px;font-family:inherit;font-size:.84rem;line-height:1.5;white-space:pre-wrap;word-break:break-word;margin:10px 0 0;max-height:320px;overflow:auto}
+.route-hero{background:linear-gradient(135deg,var(--sea-dark),var(--sea));border-radius:16px;padding:24px;color:#fff;box-shadow:0 8px 24px rgba(20,53,50,.18)}
+.route-stops{display:grid;gap:12px}
+.route-stop{display:flex;gap:14px;background:#fff;border:1px solid var(--line);border-radius:14px;padding:14px;align-items:flex-start;box-shadow:0 2px 10px rgba(27,26,23,.04)}
+.route-stop img{width:84px;height:84px;border-radius:10px;object-fit:cover;flex-shrink:0}
+.route-stop-body{min-width:0;flex:1 1 auto}
+.route-req{background:var(--paper);border-left:3px solid var(--ochre);padding:8px 10px;border-radius:6px;font-size:.84rem;line-height:1.45;margin-top:4px}
+@media(max-width:560px){
+  .route-hero{padding:18px}
+  .route-stop{flex-direction:column;gap:10px}
+  .route-stop img{width:100%;height:150px}
+  .wa-actions .btn{flex:1 1 auto;justify-content:center}
+}

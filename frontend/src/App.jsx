@@ -10,7 +10,7 @@ import { api } from './api';
 import { Home, PackagePage, Catalog, Tour, Reviews, OperatorPage, GuidePage, Terms } from './pages/Public.jsx';
 import { Login, Signup, ChangePassword, Pending } from './pages/Auth.jsx';
 import { Plan, Checkout, PaySim, PaymentCallback, Bookings, BookingDetail, Sos, Offline } from './pages/Tourist.jsx';
-import { CrewHome } from './pages/Crew.jsx';
+import { CrewHome, RouteSnapshot } from './pages/Crew.jsx';
 import { OperatorHome } from './pages/Operator.jsx';
 import { Admin } from './pages/Admin.jsx';
 import { Notifications, Profile } from './pages/Common.jsx';
@@ -82,6 +82,7 @@ export default function App() {
           <Route path="/packages/:slug" element={<PackagePage />} />
           <Route path="/catalog" element={<Catalog />} />
           <Route path="/tour" element={<Tour />} />
+          <Route path="/route/:ref" element={<RouteSnapshot />} />
           <Route path="/reviews" element={<Reviews />} />
           <Route path="/operators/:id" element={<OperatorPage />} />
           <Route path="/guides/:id" element={<GuidePage />} />

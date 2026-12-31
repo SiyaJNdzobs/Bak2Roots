@@ -65,31 +65,29 @@ async def accept_gig(gid: str, u=Depends(CREW)):
         await notify(t, f"{g['kind'].title()} confirmed", f"{u['first_name']} {u['last_name']} will be with you. WhatsApp {dec(u.get('phone_enc'))}.", f"/bookings/{b['ref']}")
     # When a guide accepts, send them the detailed privacy-safe route notice & group link to share on the Tier 2 WhatsApp group
     if g["kind"] == "GUIDE":
-        from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_group_url
-        wa_msg = b.get("tier2_whatsapp_message")
-        route_url = b.get("route_url")
-        if not wa_msg or not route_url:
-            op_ids = [l["operator_id"] for l in b["quote"]["lines"]]
-            ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
-            stops = []
-            for l in b["quote"]["lines"]:
-                o = ops.get(l["operator_id"], {})
-                addr = l.get("address") or o.get("address") or ""
-                lat = l.get("lat", o.get("lat"))
-                lng = l.get("lng", o.get("lng"))
-                stops.append({
-                    "name": l["name"], "label": l["label"], "category": l["category"], "address": addr,
-                    "lat": lat, "lng": lng,
-                    "image": l.get("image") or o.get("image") or image_for(l["category"], l["name"]),
-                    "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
-                })
-            timed = estimate_stop_times(stops, b["start_date"], b.get("arrival", {}).get("time", "10:00"), b.get("days", 1))
-            route_url = route_url_for(timed)
-            wa_msg = build_tier2_route_message(b, timed, route_url)
-            await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"route_url": route_url, "tier2_whatsapp_message": wa_msg}})
+        from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_group_url, _snapshot_url
+        op_ids = [l["operator_id"] for l in b["quote"]["lines"]]
+        ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
+        stops = []
+        for l in b["quote"]["lines"]:
+            o = ops.get(l["operator_id"], {})
+            addr = l.get("address") or o.get("address") or ""
+            lat = l.get("lat", o.get("lat"))
+            lng = l.get("lng", o.get("lng"))
+            stops.append({
+                "name": l["name"], "label": l["label"], "category": l["category"], "address": addr,
+                "lat": lat, "lng": lng,
+                "image": l.get("image") or o.get("image") or image_for(l["category"], l["name"]),
+                "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
+            })
+        timed = estimate_stop_times(stops, b["start_date"], b.get("arrival", {}).get("time", "10:00"), b.get("days", 1))
+        route_url = route_url_for(timed)
+        snap_url = _snapshot_url(b["ref"])
+        wa_msg = build_tier2_route_message(b, timed, route_url, snap_url)
+        await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"route_url": route_url, "snapshot_url": snap_url, "tier2_whatsapp_message": wa_msg}})
         comm = await db.communities.find_one({"name": b.get("community")}, {"_id": 0})
         group_url = _wa_group_url(comm)
-        guide_notice = f"{wa_msg}\n\nShare this route in the {b.get('community') or 'Port Shepstone'} Informal Operators group:\n{group_url}"
+        guide_notice = f"{wa_msg}\n\n*INFORMAL OPERATORS GROUP*\n{group_url}"
         await notify(u, f"Route link to share ({b['ref']})", guide_notice, "/crew?t=gig", channels=("inapp", "email", "whatsapp"))
     return {"ok": True}
 
@@ -106,7 +104,7 @@ async def my_gig(u=Depends(role("GUIDE", "SECURITY", allow_pending=True))):
         h = await db.users.find_one({"id": o["holder_id"]}, {"_id": 0})
         partners.append({"kind": o["kind"], "name": f"{h['first_name']} {h['last_name']}", "phone": dec(h.get("phone_enc"))})
     sos = await db.sos.find({"booking_ref": b["ref"]}, {"_id": 0}).sort("at", -1).to_list(10)
-    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_group_url
+    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_group_url, _snapshot_url, CAT_REQUIREMENTS
     op_ids = [l["operator_id"] for l in b["quote"]["lines"]]
     ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
     stops = []
@@ -120,13 +118,15 @@ async def my_gig(u=Depends(role("GUIDE", "SECURITY", allow_pending=True))):
             "lat": lat, "lng": lng,
             "image": l.get("image") or o.get("image") or image_for(l["category"], l["name"]),
             "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
+            "requirement": CAT_REQUIREMENTS.get(l["category"], ""),
         })
     timed = estimate_stop_times(stops, b["start_date"], b.get("arrival", {}).get("time", "10:00"), b.get("days", 1))
     route_url = route_url_for(timed)
-    wa_msg = build_tier2_route_message(b, timed, route_url)
+    snap_url = _snapshot_url(b["ref"])
+    wa_msg = build_tier2_route_message(b, timed, route_url, snap_url)
     comm = await db.communities.find_one({"name": b.get("community")}, {"_id": 0})
     return {"gig": g, "booking": {"ref": b["ref"], "start_date": b["start_date"], "end_date": b["end_date"], "guests": b["guests"],
-            "arrival": b["arrival"], "lines": timed, "route_url": route_url,
+            "arrival": b["arrival"], "lines": timed, "route_url": route_url, "snapshot_url": snap_url,
             "tier2_whatsapp_message": wa_msg, "tier2_group_url": _wa_group_url(comm),
             "guest_names": b["guest_names"] if u["role"] == "GUIDE" else [b["lead_name"]], "transport": b.get("transport")},
             "tourist": {"name": b["lead_name"], "phone": dec(t.get("phone_enc"))}, "partners": partners, "sos": sos}
@@ -383,6 +383,8 @@ async def price_request(body: PriceReq, u=Depends(OPER)):
 # ---------- admin ----------
 @r.get("/admin/overview")
 async def overview(u=Depends(ADMIN)):
+    await complete_due_bookings()
+    await release_due_payouts()
     paid = await db.bookings.find({"status": {"$in": ["PAID", "COMPLETED"]}}, {"_id": 0}).to_list(1000)
     gross = sum(b["quote"]["total_cents"] for b in paid)
     comm = sum(b["quote"]["commission_cents"] for b in paid)
@@ -496,6 +498,7 @@ async def admin_list(what: str, u=Depends(ADMIN)):
 
 
 async def _build_finance_report(operator_id=None):
+    await complete_due_bookings()
     await release_due_payouts()
     ops_list = await db.operators.find({"id": operator_id} if operator_id else {}, {"_id": 0, "phone_enc": 0}).to_list(500)
     ops_by_id = {o["id"]: o for o in ops_list}
@@ -832,6 +835,30 @@ async def approve_transfer(e, expected_status="SENDING"):
                 and parse(fresh["release_at"]) <= now())
 
 
+async def complete_due_bookings():
+    """Conclude trips once the 48s post-payment cycle elapses (or end_date passed), unlocking reviews and closing active gigs."""
+    done = 0
+    today = date.today().isoformat()
+    cutoff = iso(now() - timedelta(seconds=48))
+    async for b in db.bookings.find(
+        {"status": "PAID", "$or": [{"end_date": {"$lt": today}}, {"paid_at": {"$lte": cutoff}}]},
+        {"_id": 0},
+    ):
+        updated = await db.bookings.find_one_and_update(
+            {"ref": b["ref"], "status": "PAID"},
+            {"$set": {"status": "COMPLETED", "completed_at": iso()},
+             "$push": {"timeline": {"at": iso(), "text": "Trip completed. Please leave a review."}}},
+        )
+        if not updated:
+            continue
+        await db.gigs.update_many({"booking_ref": b["ref"], "status": "ACCEPTED"}, {"$set": {"status": "COMPLETED"}})
+        t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
+        if t:
+            await notify(t, "How was your trip?", "Leave a review within 30 days.", f"/bookings/{b['ref']}")
+        done += 1
+    return done
+
+
 async def release_due_payouts():
     """Atomically release every scheduled operator/crew payout whose release window has elapsed."""
     paid_count = 0
@@ -861,13 +888,7 @@ async def release_due_payouts():
 
 async def run_jobs():
     log = {"completed": 0, "paid": 0, "failed": 0, "expired_docs": 0, "warned_docs": 0, "gps_purged": 0, "holds_expired": 0, "sos_escalated": 0}
-    today = date.today().isoformat()
-    async for b in db.bookings.find({"status": "PAID", "end_date": {"$lt": today}}, {"_id": 0}):
-        await db.bookings.update_one({"ref": b["ref"]}, {"$set": {"status": "COMPLETED", "completed_at": iso()}, "$push": {"timeline": {"at": iso(), "text": "Trip completed. Please leave a review."}}})
-        await db.gigs.update_many({"booking_ref": b["ref"], "status": "ACCEPTED"}, {"$set": {"status": "COMPLETED"}})
-        t = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
-        await notify(t, "How was your trip?", "Leave a review within 30 days.", f"/bookings/{b['ref']}")
-        log["completed"] += 1
+    log["completed"] = await complete_due_bookings()
     r_ = await db.bookings.update_many({"status": "PENDING_PAYMENT", "hold_until": {"$lt": iso(now() - timedelta(seconds=24))}}, {"$set": {"status": "EXPIRED"}})
     log["holds_expired"] = r_.modified_count
     log["paid"], log["failed"] = await release_due_payouts()

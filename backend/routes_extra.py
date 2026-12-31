@@ -346,33 +346,112 @@ def estimate_stop_times(stops, start_date, arrival_time="10:00", days=1):
     return out
 
 
-def build_tier2_route_message(b, stops, route_url):
-    """Privacy-safe route message for informal (Tier 2) operators: NO tourist name, phone, or personal details."""
+DEFAULT_PUBLIC_URL = "https://bak2roots.onrender.com"
+
+
+def _snapshot_url(ref):
+    base = (os.environ.get("PUBLIC_APP_URL") or DEFAULT_PUBLIC_URL).strip().rstrip("/")
+    return f"{base}/route/{ref}"
+
+
+def build_tier2_route_message(b, stops, route_url, snapshot_url=""):
+    """Clean, headed, privacy-safe route message for informal (Tier 2) operators: NO tourist name, phone, or personal details."""
     arr = b.get("arrival") or {}
     origin = "International visitors" if arr.get("mode") == "AIR" else "South African (domestic) visitors"
     community_name = b.get("community") or COMMUNITY
+    days = int(b.get("days") or 1)
+    ref = b.get("ref", "")
+    snap = snapshot_url or (_snapshot_url(ref) if ref else "")
     lines = [
-        f"{community_name} Informal Operators — Route Notice",
-        f"Ref: {b.get('ref', '')}",
-        f"Dates: {b['start_date']} to {b['end_date']} ({b['days']} day{'s' if b['days'] > 1 else ''})",
-        f"Visitors: {origin}",
-        f"Arrival window: {arr.get('date', b['start_date'])} at {arr.get('time', '10:00')}",
+        f"*{community_name} Informal Operators*",
+        "Route Notice (No Personal Guest Details)",
         "",
-        "Estimated Stops, Times & Requirements:",
+        "*TRIP SUMMARY*",
+        f"• Ref: {ref}",
+        f"• Dates: {b['start_date']} to {b['end_date']} ({days} day{'s' if days > 1 else ''})",
+        f"• Visitors: {origin}",
+        f"• Arrival: {arr.get('date', b['start_date'])} at {arr.get('time', '10:00')}",
+        "",
+        "*ESTIMATED STOPS & REQUIREMENTS*",
     ]
     for idx, s in enumerate(stops, 1):
         day_lbl = f"Day {s['day_number']}" if s.get("day_number") else ""
         time_lbl = s.get("est_time") or ""
-        when = " ".join(x for x in (day_lbl, time_lbl) if x)
+        when = " • ".join(x for x in (day_lbl, time_lbl) if x)
         addr = s.get("address") or ""
         req = s.get("requirement") or CAT_REQUIREMENTS.get(s.get("category", ""), "")
-        lines.append(f"{idx}. [{when}] {s['name']}" + (f" — {addr}" if addr else ""))
+        lines.append(f"\n*{idx}. {s['name']}*")
+        if when:
+            lines.append(f"   Time: {when}")
+        if addr:
+            lines.append(f"   Location: {addr}")
         if req:
             lines.append(f"   Req: {req}")
+    if snap:
+        lines.extend(["", "*ROUTE SNAPSHOT & DETAILS*", snap])
     if route_url:
-        lines.append("")
-        lines.append(f"Google Maps full route:\n{route_url}")
+        lines.extend(["", "*GOOGLE MAPS FULL ROUTE*", route_url])
     return "\n".join(lines)
+
+
+@r.get("/route/{ref}")
+async def public_route_snapshot(ref: str):
+    """Privacy-safe public route snapshot for informal operators & WhatsApp sharing (ZERO guest PII)."""
+    b = await db.bookings.find_one({"ref": ref.strip().upper()}, NO_ID)
+    if not b or b.get("status") not in ("PAID", "COMPLETED"):
+        raise HTTPException(404, "Route snapshot not found.")
+    op_ids = [l["operator_id"] for l in (b.get("quote") or {}).get("lines", [])]
+    ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
+    stops = []
+    for l in (b.get("quote") or {}).get("lines", []):
+        o = ops.get(l["operator_id"], {})
+        addr = l.get("address") or o.get("address") or ""
+        lat = l.get("lat", o.get("lat"))
+        lng = l.get("lng", o.get("lng"))
+        stops.append({
+            "name": l["name"],
+            "category": l["category"],
+            "address": addr,
+            "lat": lat,
+            "lng": lng,
+            "image": l.get("image") or o.get("image") or image_for(l["category"], l["name"]),
+            "directions_url": l.get("directions_url") or o.get("directions_url") or directions_url_for(addr, lat, lng),
+            "requirement": CAT_REQUIREMENTS.get(l["category"], ""),
+        })
+    arr = b.get("arrival") or {}
+    timed = estimate_stop_times(stops, b["start_date"], arr.get("time", "10:00"), b.get("days", 1))
+    route_url = route_url_for(timed)
+    comm = await db.communities.find_one({"name": b.get("community")}, NO_ID)
+    snap_url = _snapshot_url(b["ref"])
+    wa_msg = build_tier2_route_message(b, timed, route_url, snap_url)
+    gkey = (os.environ.get("GOOGLE_MAPS_API_KEY") or "").strip()
+    center_lat = (comm or {}).get("center_lat") or COMMUNITY_LAT
+    center_lng = (comm or {}).get("center_lng") or COMMUNITY_LNG
+    first_pt = next((s for s in timed if s.get("lat") is not None and s.get("lng") is not None), None)
+    last_pt = next((s for s in reversed(timed) if s.get("lat") is not None and s.get("lng") is not None), None)
+    if gkey and first_pt and last_pt and first_pt is not last_pt:
+        embed_url = f"https://www.google.com/maps/embed/v1/directions?key={gkey}&origin={first_pt['lat']},{first_pt['lng']}&destination={last_pt['lat']},{last_pt['lng']}&mode=driving"
+    elif first_pt:
+        embed_url = f"https://maps.google.com/maps?q={first_pt['lat']},{first_pt['lng']}&z=12&output=embed"
+    else:
+        embed_url = f"https://maps.google.com/maps?q={center_lat},{center_lng}&z=12&output=embed"
+    return {
+        "ref": b["ref"],
+        "community": b.get("community") or COMMUNITY,
+        "province": (comm or {}).get("province") or COMMUNITY_PROVINCE,
+        "start_date": b["start_date"],
+        "end_date": b["end_date"],
+        "days": int(b.get("days") or 1),
+        "visitor_origin": "International visitors" if arr.get("mode") == "AIR" else "South African (domestic) visitors",
+        "arrival_date": arr.get("date", b["start_date"]),
+        "arrival_time": arr.get("time", "10:00"),
+        "route_url": route_url,
+        "snapshot_url": snap_url,
+        "map_embed_url": embed_url,
+        "tier2_group_url": _wa_group_url(comm),
+        "whatsapp_message": wa_msg,
+        "stops": timed,
+    }
 
 
 def _wa_group_url(comm_doc):
