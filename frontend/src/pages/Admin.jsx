@@ -10,8 +10,13 @@ const LINKS = [['', 'Overview'], ['verification', 'Verification'], ['users', 'Us
 
 function useAct(reload) {
   const [msg, setMsg] = useState('');
-  const act = async (fn, ok) => { setMsg(''); try { const r = await fn(); setMsg(ok || JSON.stringify(r)); reload && reload(); } catch (x) { setMsg(x.message); } };
-  return [msg, act];
+  const [isErr, setIsErr] = useState(false);
+  const act = async (fn, ok) => {
+    setMsg(''); setIsErr(false);
+    try { const r = await fn(); setMsg(typeof ok === 'function' ? ok(r) : (ok || JSON.stringify(r))); reload && reload(); }
+    catch (x) { setIsErr(true); setMsg(x.message); }
+  };
+  return [msg, act, isErr];
 }
 
 function Overview() {
@@ -40,17 +45,18 @@ function Verification() {
 }
 
 function Users() {
-  const [role, setRole] = useState(''); const [us, load] = useData(`/admin/users?role_name=${role}`, [role]); const [msg, act] = useAct(load); const { user } = useAuth();
+  const [role, setRole] = useState(''); const [us, load] = useData(`/admin/users?role_name=${role}`, [role]); const [msg, act, isErr] = useAct(load); const { user } = useAuth();
   const status = (id, s) => { const reason = window.prompt(`Reason to set ${s.toLowerCase()}`); reason && act(() => api(`/admin/users/${id}/status`, { method: 'POST', body: { status: s, reason } }), 'Updated.'); };
   const warn = (id) => { const text = window.prompt('Private warning text'); text && act(() => api(`/admin/users/${id}/warning`, { method: 'POST', body: { text } }), 'Warning issued.'); };
   const reset = (id) => { const p = window.prompt('Temporary password, 10 or more characters with letters and numbers'); p && act(() => api(`/admin/users/${id}/reset-password`, { method: 'POST', body: { temp_password: p } }), 'Password reset. They must change it at next login.'); };
   const resetRole = () => {
-    const p = window.prompt(`New temporary password for ALL ${role.toLowerCase()} accounts (10+ characters, letters and numbers)`);
-    p && act(() => api('/admin/users/reset-role-password', { method: 'POST', body: { role, temp_password: p } }), `All ${role.toLowerCase()} passwords reset and unlocked.`);
+    const p = window.prompt(`New temporary password for ALL ${role.toLowerCase()} accounts (10+ characters, letters and numbers, e.g. ${role === 'GUIDE' ? 'Guide2026pass' : 'Operator2026pass'})`);
+    if (!p) return;
+    act(() => api('/admin/users/reset-role-password', { method: 'POST', body: { role, temp_password: p } }), (r) => `Updated and unlocked ${r.updated} ${role.toLowerCase()} account(s).`);
   };
   return <><h2>Users</h2><div className="tabs">{['', 'TOURIST', 'GUIDE', 'SECURITY', 'OPERATOR', 'ADMIN'].map((r) => <button key={r} className={role === r ? 'on' : ''} onClick={() => setRole(r)}>{r ? r.toLowerCase() : 'all'}</button>)}</div>
     {user.admin_level === 'MASTER' && ['GUIDE', 'SECURITY', 'OPERATOR', 'TOURIST'].includes(role) && <p style={{ marginTop: 8 }}><button className="btn small" onClick={resetRole} data-testid={`reset-role-${role.toLowerCase()}`}>Reset password &amp; unlock all {role.toLowerCase()}s</button></p>}
-    {msg && <div className="okmsg">{msg}</div>}<div className="table-wrap"><table><tbody>{us?.map((u) => <tr key={u.id} data-testid="user-row"><td>{u.first_name} {u.last_name}<br /><span className="muted mono">{u.email}</span></td><td>{u.role.toLowerCase()} {u.admin_function}</td><td><span className="tag">{u.status}</span> {u.warnings ? `${u.warnings} warnings` : ''}</td>
+    {msg && <div className={isErr ? 'err' : 'okmsg'}>{msg}</div>}<div className="table-wrap"><table><tbody>{us?.map((u) => <tr key={u.id} data-testid="user-row"><td>{u.first_name} {u.last_name}<br /><span className="muted mono">{u.email}</span></td><td>{u.role.toLowerCase()} {u.admin_function}</td><td><span className="tag">{u.status}</span> {u.warnings ? `${u.warnings} warnings` : ''}</td>
       <td>{u.role !== 'ADMIN' && <><button className="btn small ghost" onClick={() => status(u.id, 'PAUSED')}>Pause</button> <button className="btn small ghost" onClick={() => status(u.id, 'SUSPENDED')}>Suspend</button> <button className="btn small ghost" onClick={() => status(u.id, 'ACTIVE')}>Reactivate</button> <button className="btn small ghost" onClick={() => warn(u.id)}>Warn</button> </>}
         {(u.role !== 'ADMIN' || user.admin_level === 'MASTER') && u.id !== user.id && <button className="btn small ghost" onClick={() => reset(u.id)}>Reset password</button>}</td></tr>)}</tbody></table></div></>;
 }
