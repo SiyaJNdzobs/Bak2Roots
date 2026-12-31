@@ -33,11 +33,11 @@ A community-based rural inclusion travel Progressive Web App (PWA) connecting to
 
 | Name | Discipline | Project Role | GitHub Profile |
 | --- | --- | --- | --- |
-| **Siyabonga José Ndzobondzobo (Sya)** | Software Development | Master Admin | `[Add GitHub Profile Link]` |
-| **Musi** | Cybersecurity | Security & Cybersecurity | `[Add GitHub Profile Link]` |
-| **Reabetswe Ncube** | Tourism | Onboarding Officer | — |
-| **Ngimphiwe Nolwazi Sabela** | Tourism | Compliance Officer | — |
-| **Asathi Mafundityala** | Tourism | Tourism Coordinator | — |
+| **Siyabonga José Ndzobondzobo (Sya)** | Software Development | Software Developer and Master Admin | `[Add GitHub Profile Link]` |
+| **Musi** | Cybersecurity | Security & Cybersecurity and Admin | `[Add GitHub Profile Link]` |
+| **Reabetswe Ncube** | Tourism | Onboarding Officer and Admin| — |
+| **Ngimphiwe Nolwazi Sabela** | Tourism | Compliance Officer and Admin | — |
+| **Asathi Mafundityala** | Tourism | Tourism Coordinator and Admin | — |
 
 ---
 
