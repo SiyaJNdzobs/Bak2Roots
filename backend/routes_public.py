@@ -53,21 +53,26 @@ class RegisterIn(BaseModel):
     popia_consent: bool
 
 
-def set_cookie(resp, token):
-    resp.set_cookie(COOKIE, token, httponly=True, secure=True, samesite="lax", max_age=8 * 3600, path="/")
+def set_cookie(resp, token, request: Request = None):
+    is_https = True
+    if request is not None:
+        proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip().lower()
+        is_https = proto == "https"
+    resp.set_cookie(COOKIE, token, httponly=True, secure=is_https, samesite="lax", max_age=8 * 3600, path="/")
 
 
 @r.post("/auth/login")
 async def login(body: LoginIn, request: Request, response: Response):
     rate_limit(f"login:{ip_hash(request)}", 10)
-    u = await db.users.find_one({"email": body.email.lower()}, {"_id": 0})
+    email = str(body.email).strip().lower()
+    u = await db.users.find_one({"email": email}, {"_id": 0})
     generic = HTTPException(401, "Email or password is incorrect.")
     if not u:
         raise generic
     if u.get("locked_until") and parse(u["locked_until"]) > now():
         raise HTTPException(423, "Too many failed attempts. Your account is locked for 15 minutes.")
     if u["status"] in ("SUSPENDED", "ANONYMISED"):
-        raise HTTPException(403, "This account is suspended. Please contact the compliance officer.")
+        raise HTTPException(403, "This account is suspended. Please contact support.")
     if not verify_pw(u["password_hash"], body.password):
         fails = u.get("failed_logins", 0) + 1
         upd = {"failed_logins": fails}
@@ -76,7 +81,7 @@ async def login(body: LoginIn, request: Request, response: Response):
         await db.users.update_one({"id": u["id"]}, {"$set": upd})
         raise generic
     await db.users.update_one({"id": u["id"]}, {"$set": {"failed_logins": 0, "locked_until": None, "last_login": iso()}})
-    set_cookie(response, make_token(u))
+    set_cookie(response, make_token(u), request)
     return {"user": public_user(u)}
 
 
@@ -98,7 +103,7 @@ class ChangePw(BaseModel):
 
 
 @r.post("/auth/change-password")
-async def change_password(body: ChangePw, response: Response, u=Depends(current_user)):
+async def change_password(body: ChangePw, request: Request, response: Response, u=Depends(current_user)):
     if not verify_pw(u["password_hash"], body.current):
         raise HTTPException(400, "Your current password is incorrect.")
     check_pw_policy(body.new)
@@ -107,7 +112,7 @@ async def change_password(body: ChangePw, response: Response, u=Depends(current_
     sv = u.get("session_version", 0) + 1
     await db.users.update_one({"id": u["id"]}, {"$set": {"password_hash": hash_pw(body.new), "must_change_password": False, "session_version": sv}})
     u.update(session_version=sv, must_change_password=False)
-    set_cookie(response, make_token(u))
+    set_cookie(response, make_token(u), request)
     await audit(u, "PASSWORD_CHANGED", u["id"])
     return {"user": public_user(u)}
 
@@ -177,7 +182,7 @@ async def register(body: RegisterIn, request: Request, response: Response):
                  "Upload your documents so an admin can verify your account.", "/pending")
     if body.role != "TOURIST":
         await notify_admins("New sign-up to verify", f"{body.first_name} {body.last_name} ({body.role.lower()})", "/admin/verification")
-    set_cookie(response, make_token(doc))
+    set_cookie(response, make_token(doc), request)
     return {"user": public_user(doc)}
 
 

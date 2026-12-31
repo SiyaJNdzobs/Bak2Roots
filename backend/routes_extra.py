@@ -2,6 +2,7 @@ import hashlib
 import math
 import os
 import random
+import re
 from urllib.parse import quote_plus
 
 import httpx
@@ -21,6 +22,8 @@ COMMUNITY_PROVINCE = "KwaZulu-Natal"
 COMMUNITY_LAT = -30.7411
 COMMUNITY_LNG = 30.4547
 COMMUNITY_RADIUS_KM = 45.0
+DEFAULT_TIER2_WA_GROUP_URL = "https://chat.whatsapp.com/FoEpXj6zNPY3seETI4VgzC?s=sh&p=i&iam=2"
+DEFAULT_TIER2_FORWARD_PHONE = "0672598417"
 COMMUNITY_ABOUT = (
     "Port Shepstone is a vibrant coastal town on the Hibiscus Coast of KwaZulu-Natal, South Africa, "
     "at the mouth of the uMzimkhulu River. It serves as the gateway to beaches, river gorges, heritage "
@@ -208,26 +211,49 @@ async def verify_address_in_community(address, community_doc):
 
 
 async def migrate():
-    # 1. Standardize pilot community to Port Shepstone
+    # 1. Standardize pilot community to Port Shepstone safely (avoid unique-index DuplicateKeyError)
     old_comm = "Port St. Johns"
     for c in ("users", "operators", "listings", "bookings", "gigs"):
         await db[c].update_many({"community": old_comm}, {"$set": {"community": COMMUNITY}})
-    await db.communities.update_many(
-        {"name": {"$in": [old_comm, COMMUNITY]}},
-        {"$set": {
-            "name": COMMUNITY,
+    existing_ps = await db.communities.find_one({"name": COMMUNITY}, NO_ID)
+    existing_old = await db.communities.find_one({"name": old_comm}, NO_ID)
+    if existing_ps:
+        if existing_old:
+            await db.communities.delete_many({"name": old_comm})
+        upd_comm = {
             "province": COMMUNITY_PROVINCE,
             "about": COMMUNITY_ABOUT,
             "center_lat": COMMUNITY_LAT,
             "center_lng": COMMUNITY_LNG,
             "radius_km": COMMUNITY_RADIUS_KM,
             "active": True,
-        }},
-    )
-    if not await db.communities.find_one({"name": COMMUNITY}):
+        }
+        if not existing_ps.get("whatsapp_group_url"):
+            upd_comm["whatsapp_group_url"] = os.environ.get("TIER2_WHATSAPP_GROUP_URL") or DEFAULT_TIER2_WA_GROUP_URL
+        if not existing_ps.get("forward_phone"):
+            upd_comm["forward_phone"] = os.environ.get("TIER2_FORWARD_PHONE") or DEFAULT_TIER2_FORWARD_PHONE
+        await db.communities.update_one({"name": COMMUNITY}, {"$set": upd_comm})
+    elif existing_old:
+        await db.communities.update_one(
+            {"name": old_comm},
+            {"$set": {
+                "name": COMMUNITY,
+                "province": COMMUNITY_PROVINCE,
+                "about": COMMUNITY_ABOUT,
+                "center_lat": COMMUNITY_LAT,
+                "center_lng": COMMUNITY_LNG,
+                "radius_km": COMMUNITY_RADIUS_KM,
+                "whatsapp_group_url": existing_old.get("whatsapp_group_url") or os.environ.get("TIER2_WHATSAPP_GROUP_URL") or DEFAULT_TIER2_WA_GROUP_URL,
+                "forward_phone": existing_old.get("forward_phone") or os.environ.get("TIER2_FORWARD_PHONE") or DEFAULT_TIER2_FORWARD_PHONE,
+                "active": True,
+            }},
+        )
+    else:
         await db.communities.insert_one({
             "id": new_id(), "name": COMMUNITY, "province": COMMUNITY_PROVINCE, "about": COMMUNITY_ABOUT,
             "center_lat": COMMUNITY_LAT, "center_lng": COMMUNITY_LNG, "radius_km": COMMUNITY_RADIUS_KM,
+            "whatsapp_group_url": os.environ.get("TIER2_WHATSAPP_GROUP_URL") or DEFAULT_TIER2_WA_GROUP_URL,
+            "forward_phone": os.environ.get("TIER2_FORWARD_PHONE") or DEFAULT_TIER2_FORWARD_PHONE,
             "active": True, "created_at": iso(),
         })
 
@@ -327,18 +353,22 @@ def build_tier2_route_message(b, stops, route_url):
     community_name = b.get("community") or COMMUNITY
     lines = [
         f"{community_name} Informal Operators — Route Notice",
+        f"Ref: {b.get('ref', '')}",
         f"Dates: {b['start_date']} to {b['end_date']} ({b['days']} day{'s' if b['days'] > 1 else ''})",
         f"Visitors: {origin}",
         f"Arrival window: {arr.get('date', b['start_date'])} at {arr.get('time', '10:00')}",
         "",
-        "Estimated Stops & Times:",
+        "Estimated Stops, Times & Requirements:",
     ]
     for idx, s in enumerate(stops, 1):
         day_lbl = f"Day {s['day_number']}" if s.get("day_number") else ""
         time_lbl = s.get("est_time") or ""
         when = " ".join(x for x in (day_lbl, time_lbl) if x)
         addr = s.get("address") or ""
+        req = s.get("requirement") or CAT_REQUIREMENTS.get(s.get("category", ""), "")
         lines.append(f"{idx}. [{when}] {s['name']}" + (f" — {addr}" if addr else ""))
+        if req:
+            lines.append(f"   Req: {req}")
     if route_url:
         lines.append("")
         lines.append(f"Google Maps full route:\n{route_url}")
@@ -346,7 +376,11 @@ def build_tier2_route_message(b, stops, route_url):
 
 
 def _wa_group_url(comm_doc):
-    return ((comm_doc or {}).get("whatsapp_group_url") or os.environ.get("TIER2_WHATSAPP_GROUP_URL") or "").strip()
+    return ((comm_doc or {}).get("whatsapp_group_url") or os.environ.get("TIER2_WHATSAPP_GROUP_URL") or DEFAULT_TIER2_WA_GROUP_URL).strip()
+
+
+def _wa_forward_phone(comm_doc):
+    return ((comm_doc or {}).get("forward_phone") or os.environ.get("TIER2_FORWARD_PHONE") or DEFAULT_TIER2_FORWARD_PHONE).strip()
 
 
 @r.get("/communities")
@@ -410,6 +444,7 @@ class CommunityIn(BaseModel):
     about: str = Field(default="", max_length=600)
     radius_km: float = Field(default=45.0, ge=2, le=250)
     whatsapp_group_url: str = Field(default="", max_length=260)
+    forward_phone: str = Field(default="", max_length=25)
     center_lat: Optional[float] = None
     center_lng: Optional[float] = None
 
@@ -419,6 +454,7 @@ class CommunityPatch(BaseModel):
     radius_km: Optional[float] = Field(default=None, ge=2, le=250)
     about: Optional[str] = Field(default=None, max_length=600)
     whatsapp_group_url: Optional[str] = Field(default=None, max_length=260)
+    forward_phone: Optional[str] = Field(default=None, max_length=25)
 
 
 def _clean_wa_group(url):
@@ -432,14 +468,15 @@ def _clean_wa_group(url):
 async def admin_communities(u=Depends(ADMIN)):
     rows = await db.communities.find({}, NO_ID).sort("name", 1).to_list(200)
     for c in rows:
-        c["whatsapp_group_url"] = c.get("whatsapp_group_url") or ""
+        c["whatsapp_group_url"] = _wa_group_url(c)
+        c["forward_phone"] = _wa_forward_phone(c)
     return rows
 
 
 @r.post("/admin/communities")
 async def add_community(body: CommunityIn, u=Depends(ADMIN)):
     name = body.name.strip()
-    if await db.communities.find_one({"name": {"$regex": f"^{name}$", "$options": "i"}}):
+    if await db.communities.find_one({"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}}):
         raise HTTPException(409, "That community already exists.")
     wa_url = _clean_wa_group(body.whatsapp_group_url)
     lat, lng = body.center_lat, body.center_lng
@@ -450,7 +487,8 @@ async def add_community(body: CommunityIn, u=Depends(ADMIN)):
             lat, lng = coords_for(name, name)
     doc = {
         "id": new_id(), "name": name, "province": body.province.strip(), "about": body.about.strip(),
-        "whatsapp_group_url": wa_url, "center_lat": lat, "center_lng": lng,
+        "whatsapp_group_url": wa_url, "forward_phone": body.forward_phone.strip() or DEFAULT_TIER2_FORWARD_PHONE,
+        "center_lat": lat, "center_lng": lng,
         "radius_km": body.radius_km, "active": True, "created_at": iso(),
     }
     await db.communities.insert_one(doc)

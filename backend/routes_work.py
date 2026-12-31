@@ -333,9 +333,12 @@ async def decide_doc(did: str, body: Decide, u=Depends(ADMIN)):
     if not body.approve and not body.reason:
         raise HTTPException(400, "Give a reason when rejecting.")
     d = await db.documents.find_one_and_update({"id": did}, {"$set": {"status": "APPROVED" if body.approve else "REJECTED", "reason": body.reason, "reviewed_by": u["id"]}})
+    if not d:
+        raise HTTPException(404, "Document not found")
     owner = await db.users.find_one({"id": d["user_id"]}, {"_id": 0})
     await audit(u, "DOCUMENT_APPROVED" if body.approve else "DOCUMENT_REJECTED", did, body.reason)
-    await notify(owner, "Document approved" if body.approve else "Document rejected", body.reason or d["doc_type"].replace("_", " ").lower(), "/pending")
+    if owner:
+        await notify(owner, "Document approved" if body.approve else "Document rejected", body.reason or d["doc_type"].replace("_", " ").lower(), "/pending")
     return {"ok": True}
 
 
@@ -386,6 +389,8 @@ class WarnIn(BaseModel):
 @r.post("/admin/users/{uid}/warning")
 async def warn(uid: str, body: WarnIn, u=Depends(ADMIN)):
     t = await db.users.find_one({"id": uid}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "User not found")
     await db.warnings.insert_one({"id": new_id(), "user_id": uid, "text": body.text, "by": u["first_name"], "at": iso()})
     await audit(u, "WARNING_ISSUED", uid, body.text)
     await notify(t, "Private warning", body.text, "/profile", channels=("inapp", "email"))
@@ -564,10 +569,10 @@ async def generate_status(tid: str, u=Depends(ADMIN)):
 
 
 # ---------- scheduled jobs (payouts, completion, expiry, GPS purge) ----------
-async def approve_transfer(e):
-    """Paystack approval URL logic: approve only a due, unpaid entry with matching recipient and amount."""
+async def approve_transfer(e, expected_status="SENDING"):
+    """Transfer approval check: approve only a locked, due entry with matching recipient and amount."""
     fresh = await db.ledger.find_one({"id": e["id"]}, {"_id": 0})
-    return bool(fresh and fresh["status"] == "SCHEDULED" and fresh["party_id"] and fresh["amount_cents"] == e["amount_cents"]
+    return bool(fresh and fresh["status"] == expected_status and fresh["party_id"] and fresh["amount_cents"] == e["amount_cents"]
                 and parse(fresh["release_at"]) <= now())
 
 
@@ -590,8 +595,7 @@ async def run_jobs():
         locked = await db.ledger.find_one_and_update({"id": e["id"], "status": "SCHEDULED"}, {"$set": {"status": "SENDING"}})
         if not locked:
             continue
-        await db.ledger.update_one({"id": e["id"]}, {"$set": {"status": "SCHEDULED"}})
-        if await approve_transfer(e):
+        if await approve_transfer(e, "SENDING"):
             await db.ledger.update_one({"id": e["id"]}, {"$set": {"status": "PAID", "paid_at": iso(), "transfer_ref": e["id"], "transfer": "PROCESSED"}})
             payee = await db.users.find_one({"id": e["party_id"]}, {"_id": 0})
             if payee:
@@ -606,6 +610,8 @@ async def run_jobs():
     soon = iso(now() + timedelta(days=60))
     async for d in db.documents.find({"status": "APPROVED", "expires_at": {"$ne": None, "$lte": soon}}, {"_id": 0}):
         owner = await db.users.find_one({"id": d["user_id"]}, {"_id": 0})
+        if not owner:
+            continue
         if d["expires_at"] <= iso():
             await db.documents.update_one({"id": d["id"]}, {"$set": {"status": "EXPIRED"}})
             await db.users.update_one({"id": owner["id"]}, {"$set": {"status": "PAUSED"}})

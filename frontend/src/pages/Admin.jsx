@@ -87,21 +87,28 @@ function Generate() {
 
 function Communities() {
   const [cs, load] = useData('/admin/communities'); const [msg, act] = useAct(load);
-  const [f, setF] = useState({ name: '', province: 'KwaZulu-Natal', radius_km: 45, whatsapp_group_url: '', about: '' });
-  const add = (e) => { e.preventDefault(); act(() => api('/admin/communities', { method: 'POST', body: { ...f, radius_km: +f.radius_km } }), 'Community added. It now appears on operator sign-up.'); setF({ name: '', province: 'KwaZulu-Natal', radius_km: 45, whatsapp_group_url: '', about: '' }); };
+  const [f, setF] = useState({ name: '', province: 'KwaZulu-Natal', radius_km: 45, whatsapp_group_url: '', forward_phone: '0672598417', about: '' });
+  const add = (e) => { e.preventDefault(); act(() => api('/admin/communities', { method: 'POST', body: { ...f, radius_km: +f.radius_km } }), 'Community added. It now appears on operator sign-up.'); setF({ name: '', province: 'KwaZulu-Natal', radius_km: 45, whatsapp_group_url: '', forward_phone: '0672598417', about: '' }); };
   const setGroup = (c) => {
     const link = window.prompt(`Paste the Tier 2 WhatsApp group invite link for ${c.name} (https://chat.whatsapp.com/...)`, c.whatsapp_group_url || '');
     if (link === null) return;
     act(() => api(`/admin/communities/${c.id}`, { method: 'PATCH', body: { whatsapp_group_url: link.trim() } }), 'WhatsApp group link saved. QR code updated on Operator sign-up.');
+  };
+  const setForward = (c) => {
+    const ph = window.prompt(`WhatsApp number that receives route notices to forward for ${c.name}`, c.forward_phone || '0672598417');
+    if (ph === null) return;
+    act(() => api(`/admin/communities/${c.id}`, { method: 'PATCH', body: { forward_phone: ph.trim() } }), 'Forwarding WhatsApp number updated.');
   };
   return <><h2>Communities</h2><p className="muted">Only admins can add communities. Operators pick from this list during sign-up, their address is verified inside the radius, and the Tier 2 WhatsApp group QR code appears under Operator sign-up.</p>
     {msg && <div className="okmsg">{msg}</div>}
     <div className="list">{cs?.map((c) => <div className="row" key={c.id}>
       <div><b>{c.name}</b> <span className="muted">({c.province})</span><br /><span className="muted mono" style={{ fontSize: '.82rem' }}>Radius {c.radius_km} km{c.center_lat != null ? ` • ${Number(c.center_lat).toFixed(4)}, ${Number(c.center_lng).toFixed(4)}` : ''}</span>
         <div className="muted" style={{ fontSize: '.82rem', marginTop: 3 }}>Tier 2 WhatsApp group: {c.whatsapp_group_url ? <a href={c.whatsapp_group_url} target="_blank" rel="noreferrer">{c.whatsapp_group_url}</a> : 'Not set yet'}</div>
+        <div className="muted" style={{ fontSize: '.82rem', marginTop: 2 }}>Route forwarding number: <span className="mono">{c.forward_phone || '0672598417'}</span></div>
       </div>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
         <button className="btn small ghost" onClick={() => setGroup(c)} data-testid={`comm-wa-btn-${c.name.toLowerCase().replace(/\s+/g, '-')}`}>Set WhatsApp group link</button>
+        <button className="btn small ghost" onClick={() => setForward(c)}>Set forwarding number</button>
         <button className={`btn small ${c.active ? 'ghost' : ''}`} onClick={() => act(() => api(`/admin/communities/${c.id}`, { method: 'PATCH', body: { active: !c.active } }), c.active ? 'Community paused.' : 'Community activated.')}>{c.active ? 'Active — Pause' : 'Paused — Activate'}</button>
       </div>
     </div>)}</div>
@@ -110,6 +117,7 @@ function Communities() {
       <Field label="Province" required value={f.province} onChange={(e) => setF({ ...f, province: e.target.value })} testid="comm-province" />
       <Field label="Verification radius (km)" type="number" min={2} max={250} value={f.radius_km} onChange={(e) => setF({ ...f, radius_km: e.target.value })} testid="comm-radius" />
       <Field label="Tier 2 WhatsApp group invite link (optional)" value={f.whatsapp_group_url} onChange={(e) => setF({ ...f, whatsapp_group_url: e.target.value })} placeholder="https://chat.whatsapp.com/..." testid="comm-wa-url" />
+      <Field label="Route forwarding WhatsApp number" value={f.forward_phone} onChange={(e) => setF({ ...f, forward_phone: e.target.value })} placeholder="0672598417" testid="comm-forward-phone" />
       <Field label="Short description" type="textarea" value={f.about} onChange={(e) => setF({ ...f, about: e.target.value })} testid="comm-about" />
       <p style={{ marginBottom: 0 }}><button className="btn small" data-testid="comm-add-btn">Add community</button></p>
     </form></>;

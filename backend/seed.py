@@ -72,10 +72,17 @@ async def seed():
     if await db.settings.find_one({"key": "seeded"}):
         return
     pw = {r: os.environ[f"SEED_PASSWORD_{r}"] for r in ["ADMIN", "OPERATOR", "GUIDE", "SECURITY", "TOURIST"]}
-    await db.communities.insert_one({
-        "id": new_id(), "name": C, "province": "KwaZulu-Natal",
-        "center_lat": -30.7411, "center_lng": 30.4547, "radius_km": 45.0, "active": True, "created_at": iso(),
-    })
+    await db.communities.update_one(
+        {"name": C},
+        {"$setOnInsert": {
+            "id": new_id(), "name": C, "province": "KwaZulu-Natal",
+            "center_lat": -30.7411, "center_lng": 30.4547, "radius_km": 45.0,
+            "whatsapp_group_url": os.environ.get("TIER2_WHATSAPP_GROUP_URL") or "https://chat.whatsapp.com/FoEpXj6zNPY3seETI4VgzC?s=sh&p=i&iam=2",
+            "forward_phone": os.environ.get("TIER2_FORWARD_PHONE") or "0672598417",
+            "active": True, "created_at": iso(),
+        }},
+        upsert=True,
+    )
     for r in ["TOURIST", "GUIDE", "SECURITY", "OPERATOR"]:
         await db.terms.insert_one({"id": new_id(), "role": r, "version": "1.0", "published_at": iso(), "body": TERMS[r]})
     for f, l, e, lvl, fn in ADMINS:

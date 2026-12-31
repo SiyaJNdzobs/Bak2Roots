@@ -1,14 +1,28 @@
-const BASE = process.env.REACT_APP_BACKEND_URL;
+const BASE = (process.env.REACT_APP_BACKEND_URL || '').replace(/\/+$/, '');
 
 export async function api(path, { method = 'GET', body, form } = {}) {
   const opts = { method, credentials: 'include', headers: {} };
   if (form) opts.body = form;
-  else if (body !== undefined) { opts.headers['Content-Type'] = 'application/json'; opts.body = JSON.stringify(body); }
-  const res = await fetch(`${BASE}/api${path}`, opts);
-  const data = res.headers.get('content-type')?.includes('json') ? await res.json() : null;
+  else if (body !== undefined) {
+    opts.headers['Content-Type'] = 'application/json';
+    opts.body = JSON.stringify(body);
+  }
+  let res;
+  try {
+    res = await fetch(`${BASE}/api${path}`, opts);
+  } catch (err) {
+    const e = new Error('Could not reach the server. If it was waking up, please wait a few seconds and try again.');
+    e.cause = err;
+    throw e;
+  }
+  const ctype = res.headers.get('content-type') || '';
+  const data = ctype.includes('json') ? await res.json().catch(() => null) : null;
   if (!res.ok) {
     let msg = data?.detail;
     if (Array.isArray(msg)) msg = msg.map((d) => `${d.loc?.slice(-1)[0]}: ${d.msg}`).join('. ');
+    if (!msg && (res.status === 502 || res.status === 503 || res.status === 504)) {
+      msg = 'The server is temporarily restarting. Please wait a few seconds and try again.';
+    }
     const e = new Error(msg || 'Something went wrong. Please try again.');
     e.status = res.status;
     throw e;

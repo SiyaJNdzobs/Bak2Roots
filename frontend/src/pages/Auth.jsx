@@ -45,7 +45,7 @@ export function Login() {
   const { setUser } = useAuth(); const nav = useNavigate(); const [sp] = useSearchParams();
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true);
-    try { const d = await api('/auth/login', { method: 'POST', body: f }); setUser(d.user); nav(d.user.must_change_password ? '/change-password' : sp.get('next') || homeFor(d.user)); }
+    try { const d = await api('/auth/login', { method: 'POST', body: { email: f.email.trim().toLowerCase(), password: f.password } }); setUser(d.user); nav(d.user.must_change_password ? '/change-password' : sp.get('next') || homeFor(d.user)); }
     catch (x) { setErr(x.message); } finally { setBusy(false); }
   };
   return (
@@ -126,7 +126,7 @@ function SignupForm({ role }) {
   const provider = role !== 'TOURIST';
   const submit = async (e) => {
     e.preventDefault(); setErr(''); setBusy(true);
-    const body = { role, first_name: f.first_name, last_name: f.last_name, email: f.email, phone: f.phone, password: f.password, gender: f.gender, bio: f.bio,
+    const body = { role, first_name: f.first_name.trim(), last_name: f.last_name.trim(), email: f.email.trim().toLowerCase(), phone: f.phone.trim(), password: f.password, gender: f.gender, bio: f.bio,
       languages: f.languages.split(',').map((x) => x.trim()).filter(Boolean), business_name: f.business_name, category: f.category,
       community: f.community || communities?.[0]?.name || 'Port Shepstone', address: f.address,
       price_rands: Number(f.price_rands || 0), accept_terms: f.accept_terms, popia_consent: f.popia_consent, terms_version: terms?.version,

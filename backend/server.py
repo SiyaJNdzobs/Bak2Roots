@@ -43,6 +43,7 @@ async def health():
 
 @app.on_event("startup")
 async def startup():
+    await routes_extra.migrate()
     await db.users.create_index("email", unique=True)
     await db.users.create_index("id", unique=True)
     await db.users.create_index([("role", 1), ("status", 1), ("community", 1)])

@@ -182,7 +182,9 @@ async def handle_webhook(raw: bytes, sig: str):
     evt = json.loads(raw)
     if evt.get("event") != "charge.success":
         return {"ok": True}
-    d = evt["data"]
+    d = evt.get("data") or {}
+    if not d.get("reference"):
+        raise HTTPException(400, "Missing reference")
     b = await db.bookings.find_one({"$or": [{"ref": d["reference"]}, {"pay_refs": d["reference"]}]}, {"_id": 0})
     if not b:
         raise HTTPException(400, "Unknown reference")
@@ -191,11 +193,13 @@ async def handle_webhook(raw: bytes, sig: str):
 
 async def confirm_payment(ref, pref, amount, currency):
     b = await db.bookings.find_one({"ref": ref}, {"_id": 0})
+    if not b:
+        raise HTTPException(404, "Booking not found")
     if amount != b["quote"]["total_cents"] or currency != "ZAR":
         raise HTTPException(400, "Amount mismatch")
     paid = await db.bookings.find_one_and_update({"ref": b["ref"], "status": "PENDING_PAYMENT"},
                                                  {"$set": {"status": "PAID", "paid_at": iso(), "paid_ref": pref},
-                                                  "$push": {"timeline": {"at": iso(), "text": "Payment confirmed by Paystack."}}})
+                                                  "$push": {"timeline": {"at": iso(), "text": "Payment confirmed."}}})
     if not paid:
         return {"ok": True, "duplicate": True}
     await on_paid(b)
@@ -203,14 +207,16 @@ async def confirm_payment(ref, pref, amount, currency):
 
 
 async def on_paid(b):
-    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message
+    from core import send_whatsapp
+    from routes_extra import image_for, directions_url_for, route_url_for, estimate_stop_times, build_tier2_route_message, _wa_forward_phone
     q, ref, t = b["quote"], b["ref"], now()
     crew_release = iso(t + timedelta(seconds=24))
     entries = []
     for l in q["lines"]:
         op = await db.operators.find_one({"id": l["operator_id"]}, {"_id": 0})
-        entries.append({"party": "OPERATOR", "party_id": op["user_id"], "label": l["operator_name"], "amount_cents": l["operator_payout_cents"],
-                        "release_at": iso(t + timedelta(seconds=48))})
+        if op:
+            entries.append({"party": "OPERATOR", "party_id": op["user_id"], "label": l["operator_name"], "amount_cents": l["operator_payout_cents"],
+                            "release_at": iso(t + timedelta(seconds=48))})
     for kind, shares in (("GUIDE", q["guide_shares"]), ("SECURITY", q["security_shares"])):
         for i, s in enumerate(shares):
             gid = new_id()
@@ -222,7 +228,7 @@ async def on_paid(b):
     for e in entries:
         await db.ledger.insert_one({"id": new_id(), "booking_ref": ref, "status": "RETAINED" if e["party"] == "BAK2ROOTS" else "SCHEDULED",
                                     "attempts": 0, "created_at": iso(), **e})
-    # Precompute privacy-safe route notice for the community informal operators group
+    # Precompute privacy-safe route notice for the community informal operators group and send to forwarding number
     op_ids = [l["operator_id"] for l in q["lines"]]
     ops = {o["id"]: o async for o in db.operators.find({"id": {"$in": op_ids}}, {"_id": 0, "id": 1, "address": 1, "image": 1, "lat": 1, "lng": 1, "directions_url": 1})}
     stops = []
@@ -238,13 +244,21 @@ async def on_paid(b):
     route_url = route_url_for(timed)
     wa_notice = build_tier2_route_message(b, timed, route_url)
     await db.bookings.update_one({"ref": ref}, {"$set": {"route_url": route_url, "tier2_whatsapp_message": wa_notice}})
+    # Send route, estimated stops, requirements & Google Maps link to the designated forwarding WhatsApp number (0672598417)
+    comm_doc = await db.communities.find_one({"name": b.get("community")}, {"_id": 0})
+    forward_phone = _wa_forward_phone(comm_doc)
+    if forward_phone:
+        await send_whatsapp(forward_phone, wa_notice)
     tourist = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
-    await notify(tourist, f"Booking {ref} confirmed", f"Total paid {rands(q['total_cents'])}. Trip {b['start_date']} to {b['end_date']}. "
-                 "You may cancel within 48 hours of payment.", f"/bookings/{ref}")
+    if tourist:
+        await notify(tourist, f"Booking {ref} confirmed", f"Total paid {rands(q['total_cents'])}. Trip {b['start_date']} to {b['end_date']}. "
+                     "You may cancel within 48 hours of payment.", f"/bookings/{ref}")
     async for c in db.users.find({"role": {"$in": ["GUIDE", "SECURITY"]}, "status": "ACTIVE", "community": b["community"]}, {"_id": 0}):
         await notify(c, "New gig available", f"{b['guests']} guests, {b['start_date']} to {b['end_date']}. First to accept takes it.", "/crew/gigs")
     for l in q["lines"]:
         op = await db.operators.find_one({"id": l["operator_id"]}, {"_id": 0})
+        if not op:
+            continue
         ou = await db.users.find_one({"id": op["user_id"]}, {"_id": 0})
         if ou:
             await notify(ou, f"New booking {ref}", f"{l['label']} from {b['start_date']}. Lead booker {b['lead_name']}.", "/operator/bookings", channels=("inapp", "email"))
@@ -471,7 +485,8 @@ async def sos_respond(sid: str, u=Depends(role("GUIDE", "SECURITY"))):
     s = await sos_get(sid, u)
     await db.sos.update_one({"id": sid}, {"$set": {"status": "RESPONDING", "responder": f"{u['first_name']} {u['last_name']}", "responded_at": iso()}})
     t = await db.users.find_one({"id": s["tourist_id"]}, {"_id": 0})
-    await notify(t, "Help is on the way", f"{u['first_name']} is responding to your alert.", f"/sos", channels=("inapp", "whatsapp"))
+    if t:
+        await notify(t, "Help is on the way", f"{u['first_name']} is responding to your alert.", f"/sos", channels=("inapp", "whatsapp"))
     return {"ok": True}
 
 
