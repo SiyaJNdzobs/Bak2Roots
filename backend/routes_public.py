@@ -208,8 +208,17 @@ async def register(body: RegisterIn, request: Request, response: Response):
     await db.users.insert_one(doc)
     await db.consents.insert_one({"id": new_id(), "user_id": uid, "role": body.role, "terms_version": t["version"],
                                   "popia": True, "ip_hash": ip_hash(request), "at": iso()})
-    await notify(doc, "Welcome to Bak2Roots", "Your account is ready." if body.role == "TOURIST" else
-                 "Upload your documents so an admin can verify your account.", "/pending")
+    welcome_body = (
+        f"Hi {doc['first_name']},\n\n"
+        f"Welcome to Bak2Roots! Your {body.role.lower()} account ({doc['email']}) is now created.\n\n"
+        + (
+            "You can start browsing local experiences, building your trip, and booking in one payment right away at https://bak2roots.onrender.com/plan."
+            if body.role == "TOURIST"
+            else "Next step: make sure all your required verification documents are uploaded under Documents (/pending). Once an admin approves them, your account goes live."
+        )
+        + "\n\nWarm regards,\nThe Bak2Roots Team"
+    )
+    await notify(doc, "Welcome to Bak2Roots", welcome_body, "/bookings" if body.role == "TOURIST" else "/pending")
     if body.role != "TOURIST":
         await notify_admins("New sign-up to verify", f"{body.first_name} {body.last_name} ({body.role.lower()})", "/admin/verification")
     set_cookie(response, make_token(doc), request)

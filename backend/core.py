@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import os
 import smtplib
 import ssl
@@ -134,12 +135,15 @@ async def audit(actor, action, target="", detail=""):
                                "action": action, "target": target, "detail": detail, "at": iso()})
 
 
-def _send_smtp_sync(host, port, user, password, sender, to, subject, body):
+def _send_smtp_sync(host, port, user, password, sender, to, subject, body, attachments=None):
     msg = EmailMessage()
     msg["From"] = sender
     msg["To"] = to
     msg["Subject"] = subject
     msg.set_content(body)
+    for fname, data, mime in (attachments or []):
+        maintype, _, subtype = (mime or "application/pdf").partition("/")
+        msg.add_attachment(data, maintype=maintype, subtype=subtype or "octet-stream", filename=fname)
     if int(port) == 465:
         with smtplib.SMTP_SSL(host, int(port), timeout=15, context=ssl.create_default_context()) as s:
             s.login(user, password)
@@ -151,7 +155,7 @@ def _send_smtp_sync(host, port, user, password, sender, to, subject, body):
             s.send_message(msg)
 
 
-async def send_email(to, subject, body):
+async def send_email(to, subject, body, attachments=None):
     smtp_user = (os.environ.get("SMTP_USER") or os.environ.get("GMAIL_USER") or "").strip()
     smtp_pass = (os.environ.get("SMTP_APP_PASSWORD") or os.environ.get("SMTP_PASSWORD") or os.environ.get("GMAIL_APP_PASSWORD") or "").replace(" ", "").strip()
     smtp_host = (os.environ.get("SMTP_HOST") or "smtp.gmail.com").strip()
@@ -161,12 +165,16 @@ async def send_email(to, subject, body):
     fallback_to = (os.environ.get("EMAIL_FALLBACK_TO") or "").strip()
     status = "QUEUED"
     error = ""
+    resend_att = [
+        {"filename": fn, "content": base64.b64encode(data).decode("ascii")}
+        for fn, data, _ in (attachments or [])
+    ]
 
     # 1. Prefer SMTP (e.g. Gmail App Password) — delivers to ANY email address with no custom domain required.
     if smtp_user and smtp_pass:
         smtp_sender = (os.environ.get("SMTP_FROM") or os.environ.get("EMAIL_FROM") or "").strip() or f"Bak2Roots <{smtp_user}>"
         try:
-            await asyncio.to_thread(_send_smtp_sync, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_sender, to, subject, body)
+            await asyncio.to_thread(_send_smtp_sync, smtp_host, smtp_port, smtp_user, smtp_pass, smtp_sender, to, subject, body, attachments)
             status = "SENT"
         except Exception as ex:
             status = "FAILED"
@@ -174,18 +182,26 @@ async def send_email(to, subject, body):
     # 2. Otherwise use Resend API (needs a verified domain in EMAIL_FROM to send beyond your own Resend account email).
     elif key:
         try:
-            async with httpx.AsyncClient(timeout=10) as c:
+            payload = {"from": resend_sender, "to": [to], "subject": subject, "text": body}
+            if resend_att:
+                payload["attachments"] = resend_att
+            async with httpx.AsyncClient(timeout=15) as c:
                 r = await c.post("https://api.resend.com/emails",
                                  headers={"Authorization": f"Bearer {key}"},
-                                 json={"from": resend_sender, "to": [to], "subject": subject, "text": body})
+                                 json=payload)
                 if r.status_code < 300:
                     status = "SENT"
                 elif r.status_code == 403 and "only send testing emails" in r.text and fallback_to and fallback_to.lower() != to.lower():
+                    fb_payload = {
+                        "from": resend_sender, "to": [fallback_to],
+                        "subject": f"{subject} [For: {to}]",
+                        "text": f"Original recipient: {to}\n\n{body}",
+                    }
+                    if resend_att:
+                        fb_payload["attachments"] = resend_att
                     r2 = await c.post("https://api.resend.com/emails",
                                       headers={"Authorization": f"Bearer {key}"},
-                                      json={"from": resend_sender, "to": [fallback_to],
-                                            "subject": f"{subject} [For: {to}]",
-                                            "text": f"Original recipient: {to}\n\n{body}"})
+                                      json=fb_payload)
                     if r2.status_code < 300:
                         status = "SENT"
                         error = f"Delivered to fallback {fallback_to} (original: {to}). Add SMTP_USER + SMTP_APP_PASSWORD or verify a Resend domain for direct delivery."
@@ -204,7 +220,8 @@ async def send_email(to, subject, body):
     else:
         error = "Set SMTP_USER + SMTP_APP_PASSWORD (Gmail) or EMAIL_API_KEY + verified EMAIL_FROM (Resend) in Render."
     await db.outbox.insert_one({"id": new_id(), "channel": "EMAIL", "to": to, "subject": subject,
-                                "body": body, "status": status, "error": error, "at": iso()})
+                                "body": body, "attachments": [fn for fn, _, _ in (attachments or [])],
+                                "status": status, "error": error, "at": iso()})
 
 
 def _wa_digits(phone):
@@ -244,12 +261,12 @@ async def send_whatsapp(phone, body):
                                 "body": body, "status": status, "error": error, "at": iso()})
 
 
-async def notify(user, title, body, link="", channels=("inapp", "email", "whatsapp")):
+async def notify(user, title, body, link="", channels=("inapp", "email", "whatsapp"), attachments=None):
     if "inapp" in channels:
         await db.notifications.insert_one({"id": new_id(), "user_id": user["id"], "title": title, "body": body,
                                            "link": link, "read": False, "at": iso()})
     if "email" in channels:
-        await send_email(user["email"], f"Bak2Roots: {title}", body)
+        await send_email(user["email"], f"Bak2Roots: {title}", body, attachments=attachments)
     if "whatsapp" in channels:
         await send_whatsapp(dec(user.get("phone_enc")), f"Bak2Roots: {title}. {body}")
 

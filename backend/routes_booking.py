@@ -279,8 +279,31 @@ async def on_paid(b):
     await db.bookings.update_one({"ref": ref}, {"$set": {"route_url": route_url, "snapshot_url": snap_url, "tier2_whatsapp_message": wa_notice}})
     tourist = await db.users.find_one({"id": b["tourist_id"]}, {"_id": 0})
     if tourist:
-        await notify(tourist, f"Booking {ref} confirmed", f"Total paid {rands(q['total_cents'])}. Trip {b['start_date']} to {b['end_date']}. "
-                     "You may cancel within 48 hours of payment.", f"/bookings/{ref}")
+        atts = []
+        try:
+            import pdf_docs
+            b_fresh = await db.bookings.find_one({"ref": ref}, {"_id": 0}) or b
+            ops_map, _, crew, ctx_route_url, cat_reqs = await _booking_context(b_fresh)
+            receipt_buf = pdf_docs.build_receipt_pdf(b_fresh, crew, EMERGENCY, ops_map)
+            itin_buf = pdf_docs.build_itinerary_pdf(b_fresh, crew, EMERGENCY, ops_map, route_url or ctx_route_url, cat_reqs)
+            atts = [
+                (f"{ref}-Receipt.pdf", receipt_buf.getvalue(), "application/pdf"),
+                (f"{ref}-Itinerary.pdf", itin_buf.getvalue(), "application/pdf"),
+            ]
+        except Exception:
+            atts = []
+        msg_body = (
+            f"Hi {tourist.get('first_name', 'Traveller')},\n\n"
+            f"Your Bak2Roots booking {ref} is confirmed!\n"
+            f"Total paid: {rands(q['total_cents'])}\n"
+            f"Trip dates: {b['start_date']} to {b['end_date']} ({b['guests']} guest{'s' if b['guests'] != 1 else ''})\n\n"
+            f"Attached to this email are your Official Receipt PDF and Full Itinerary & Stop Guide PDF. "
+            f"You can also download both anytime under My trips -> {ref}.\n\n"
+            f"Cancellation window: 48 hours from payment.\n"
+            f"Route snapshot: {snap_url}\n\n"
+            f"Safe travels,\nThe Bak2Roots Team"
+        )
+        await notify(tourist, f"Booking {ref} confirmed", msg_body, f"/bookings/{ref}", attachments=atts)
     async for c in db.users.find({"role": {"$in": ["GUIDE", "SECURITY"]}, "status": "ACTIVE", "community": b["community"]}, {"_id": 0}):
         await notify(c, "New gig available", f"{b['guests']} guests, {b['start_date']} to {b['end_date']}. First to accept takes it.", "/crew/gigs")
     for l in q["lines"]:
